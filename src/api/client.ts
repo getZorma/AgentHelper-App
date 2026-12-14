@@ -63,6 +63,18 @@ export function isConnectionError(e: unknown): e is ApiError {
 }
 
 /**
+ * `true`, wenn eine fehlgeschlagene Anfrage trotzdem beim Server angekommen sein kann (Verbindung abgerissen,
+ * Zeitüberschreitung, `in_progress`, Gateway-Fehler eines Proxys). Fehler mit `code` stammen vom AgentHelper-Server
+ * selbst und sind endgültig: Dann wurde nichts gespeichert (siehe Vertrag, Abschnitt „Allgemeines“).
+ */
+export function mayHaveArrived(e: unknown): boolean {
+  if (!(e instanceof ApiError) || e.kind !== 'http') return true;
+  if (e.code === 'in_progress') return true;
+  if (e.code) return false;
+  return [408, 409, 502, 503, 504].includes(e.status);
+}
+
+/**
  * Macht aus einer Eingabe wie ` agenthelper.firma.de/ ` eine Base-URL:
  * Schema ergänzen (`https://`), abschließende `/` entfernen, ein mitkopiertes `/api/app/v1` (oder `/api/app`)
  * abschneiden, Schema und Host klein schreiben. Leere Eingabe ergibt `''`.
@@ -261,6 +273,8 @@ export type ApiClient = {
   ): Promise<SendResult>;
   transcribe(file: UploadFile, signal?: AbortSignal): Promise<{ text: string }>;
   decideConfirmation(id: string, decision: ConfirmationDecision): Promise<ConfirmationResult>;
+  /** Antwort des Assistenten melden (anstößig oder falsch), optional mit Grund. */
+  reportMessage(messageId: string, reason?: string): Promise<void>;
   /** GET mit `authHeaders()`. */
   speechUrl(messageId: string): string;
   /** GET mit `authHeaders()`. */
@@ -324,6 +338,12 @@ export function createApiClient(o: { baseUrl: string; token: string; onUnauthori
         method: 'POST',
         json: { decision },
         timeoutMs: LONG_TIMEOUT_MS,
+      }),
+
+    reportMessage: (messageId, reason) =>
+      call<void>(`/messages/${encodeURIComponent(messageId)}/report`, {
+        method: 'POST',
+        json: reason?.trim() ? { reason: reason.trim() } : {},
       }),
 
     speechUrl: (messageId) => apiUrl(baseUrl, `/messages/${encodeURIComponent(messageId)}/speech`),

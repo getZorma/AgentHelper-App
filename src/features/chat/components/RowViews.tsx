@@ -81,7 +81,7 @@ export function PendingBubble({
           <>
             <Icon name="error" size={14} color="danger" />
             <Text style={[font.caption, { color: colors.danger, flexShrink: 1 }]} numberOfLines={2}>
-              {item.error || s.failed}
+              {item.error ? `${s.failed}: ${item.error}` : s.failed}
             </Text>
           </>
         ) : (

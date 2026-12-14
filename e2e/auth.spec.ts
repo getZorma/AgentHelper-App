@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { DEMO, MOCK_PORT, MOCK_URL, fillLogin, login, tid } from './helpers';
+import { DEMO, MOCK_PORT, MOCK_URL, fillLogin, login, logout, tid } from './helpers';
 
 test.describe('Anmeldung', () => {
   test('falsches Passwort zeigt einen Fehler und bleibt auf dem Login', async ({ page }) => {
@@ -20,18 +20,22 @@ test.describe('Anmeldung', () => {
   test('korrekte Anmeldung führt in den Chat', async ({ page }) => {
     await login(page);
     await expect(tid(page, 'chat-list')).toBeVisible();
-    await expect(tid(page, 'chat-send')).toBeVisible();
+    // Ohne Text steht rechts das Mikrofon, der Senden-Knopf erscheint erst mit Text.
+    await expect(tid(page, 'chat-mic')).toBeVisible();
     await expect(tid(page, 'settings-button')).toBeVisible();
   });
 
-  test('Server-Adresse ohne Schema wird mit https:// ergänzt', async ({ page }) => {
+  test('Server-Adresse ohne Schema: erst https://, im lokalen Netz danach http://', async ({ page }) => {
     const requested: string[] = [];
     page.on('request', (r) => requested.push(r.url()));
     await fillLogin(page, { url: `127.0.0.1:${MOCK_PORT}` });
     await tid(page, 'login-submit').click();
-    // Der Mock spricht nur HTTP, mit https:// schlägt die Verbindung fehl → Fehlermeldung.
-    await expect(tid(page, 'login-error')).toBeVisible({ timeout: 30_000 });
-    expect(requested.some((u) => u.startsWith(`https://127.0.0.1:${MOCK_PORT}/api/app/v1/`))).toBeTruthy();
+    // Der Mock spricht nur HTTP: https:// schlägt fehl, für lokale Adressen probiert die App danach http://.
+    await expect(tid(page, 'chat-input')).toBeVisible({ timeout: 30_000 });
+    const https = requested.findIndex((u) => u.startsWith(`https://127.0.0.1:${MOCK_PORT}/api/app/v1/`));
+    const http = requested.findIndex((u) => u.startsWith(`http://127.0.0.1:${MOCK_PORT}/api/app/v1/`));
+    expect(https).toBeGreaterThanOrEqual(0);
+    expect(http).toBeGreaterThan(https);
   });
 
   test('Adresse mit Schrägstrich und mitkopiertem /api/app/v1 funktioniert', async ({ page }) => {
@@ -49,10 +53,7 @@ test.describe('Anmeldung', () => {
     await page.reload();
     await expect(tid(page, 'chat-input')).toBeVisible({ timeout: 20_000 });
 
-    await tid(page, 'settings-button').click();
-    await expect(tid(page, 'settings-logout')).toBeVisible();
-    await tid(page, 'settings-logout').click();
-    await expect(tid(page, 'login-submit')).toBeVisible({ timeout: 15_000 });
+    await logout(page);
 
     // Nach Neuladen bleibt man abgemeldet.
     await page.reload();

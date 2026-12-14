@@ -61,18 +61,26 @@ export type ApiClient = {
   sendAudio(p: { file: UploadFile; kind: AudioKind; clientId: string; durationMs: number; note?: string }, signal?: AbortSignal): Promise<SendResult>;
   transcribe(file: UploadFile, signal?: AbortSignal): Promise<{ text: string }>;
   decideConfirmation(id: string, decision: ConfirmationDecision): Promise<ConfirmationResult>;
+  reportMessage(messageId: string, reason?: string): Promise<void>;   // Antwort melden (Google Play, KI-Inhalte)
   speechUrl(messageId: string): string;   // GET mit authHeaders()
   audioUrl(audioId: string): string;      // GET mit authHeaders()
   logout(): Promise<void>;
 }
 export function createApiClient(o: { baseUrl: string; token: string; onUnauthorized?: () => void }): ApiClient
+export function mayHaveArrived(e: unknown): boolean   // Fehler ohne endgültige Server-Antwort → per clientId nachsehen
 ```
 
 `src/state/session.ts` – `useSession` (zustand): `{ status: 'loading' | 'signedOut' | 'signedIn', baseUrl, user, token,
 restore(), signIn(baseUrl, username, password), signOut() }`; Hook `useApi(): ApiClient` (nur wenn angemeldet).
+Abmelden leert Chat-Store (`useChatStore.reset()`), Profil (`resetMe()`) und Audiodateien (`clearAudioCache()`).
+Der Navigator in `_layout.tsx` rendert erst nach `restore()` – so bleiben direkt aufgerufene Routen (`/settings`, `/record`) erhalten.
 
 `src/state/preferences.ts` – `usePreferences` (zustand, persistiert): `{ autoPlayReplies: 'off' | 'voice' | 'always',
-playbackRate: number, sendOnEnter: boolean, set(patch) }`. `voice` = Antworten vorlesen, wenn per Sprache gefragt.
+playbackRate: number, sendOnEnter: boolean, aiNoticeAccepted: string[], set(patch) }`. `voice` = Antworten vorlesen, wenn per
+Sprache gefragt. `aiNoticeAccepted`: Server, für die der Hinweis „Deine Daten und die KI“ (Apple 5.1.2(i)) bestätigt wurde.
+
+Chat: Langes Drücken auf eine Nachricht öffnet `MessageActions` (Kopieren; bei Antworten „Antwort melden“ → `reportMessage`).
+Wartende Nachrichten werden nach einem Verbindungsabbruch über `Message.clientId` zugeordnet, nie über den Text.
 
 `src/theme/index.ts` – `useTheme(): { colors, spacing, radius, font, scheme }`; `src/components/ui/index.ts` exportiert
 `Button, IconButton, TextField, Screen, Icon, Text`.

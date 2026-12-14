@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { login, sendText, tid } from './helpers';
+import { acceptAiNotice, login, logout, sendText, tid } from './helpers';
 
 test.describe('Agentenwahl', () => {
   test.beforeEach(async ({ page }) => {
@@ -27,7 +27,7 @@ test.describe('Agentenwahl', () => {
     await sendText(page, '/agent it-support');
     await expect(tid(page, 'chat-agent-button')).toContainText('IT-Support', { timeout: 20_000 });
     await tid(page, 'chat-agent-button').click();
-    await page.getByText('Standard-Agent').first().click();
+    await tid(page, 'agent-option-default').click();
     await expect(tid(page, 'chat-agent-button')).toContainText('Assistent', { timeout: 15_000 });
   });
 });
@@ -43,11 +43,34 @@ test.describe('Einstellungen', () => {
     await expect(tid(page, 'chat-input')).toBeVisible();
   });
 
-  test('Abmelden führt zum Login; erneute Anmeldung klappt', async ({ page }) => {
+  test('direkt aufgerufene Einstellungen bleiben nach dem Neuladen offen', async ({ page }) => {
     await login(page);
     await tid(page, 'settings-button').click();
-    await tid(page, 'settings-logout').click();
-    await expect(tid(page, 'login-submit')).toBeVisible({ timeout: 15_000 });
+    await expect(tid(page, 'settings-logout')).toBeVisible();
+    await page.reload();
+    await expect(tid(page, 'settings-logout')).toBeVisible({ timeout: 20_000 });
+    expect(page.url()).toMatch(/\/settings$/);
+    await page.goto('/record');
+    await expect(tid(page, 'recorder-start')).toBeVisible({ timeout: 20_000 });
+  });
+
+  test('KI-Hinweis: einmal nach dem Login, danach nur noch in den Einstellungen', async ({ page }) => {
+    await login(page, { keepAiNotice: true });
+    await acceptAiNotice(page);
+    await page.reload();
+    await expect(tid(page, 'chat-input')).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(1000);
+    await expect(tid(page, 'ai-notice')).toHaveCount(0);
+    await tid(page, 'settings-button').click();
+    await tid(page, 'settings-ai-notice').click();
+    await expect(tid(page, 'ai-notice')).toContainText('Deine Daten und die KI');
+    await tid(page, 'ai-notice-accept').click();
+    await expect(tid(page, 'ai-notice')).toHaveCount(0);
+  });
+
+  test('Abmelden führt zum Login; erneute Anmeldung klappt', async ({ page }) => {
+    await login(page);
+    await logout(page);
     await expect(tid(page, 'chat-input')).toHaveCount(0);
     await tid(page, 'login-password').fill('demo-passwort');
     if ((await tid(page, 'login-username').inputValue()) === '') await tid(page, 'login-username').fill('demo@zorma.test');

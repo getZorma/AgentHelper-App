@@ -4,8 +4,6 @@
  * Vertragstests gegen den echten Mock-Server (eigener Prozess). Dient zugleich als ausführbare Spezifikation von
  * docs/api-contract.md: Jede Antwortform wird hier geprüft.
  */
-/// <reference types="jest" />
-/// <reference types="node" />
 import { type MockProcess, spawnMock } from './helpers/spawn-mock';
 
 const PREFIX = '/api/app/v1';
@@ -96,7 +94,10 @@ function expectMessage(m: Json) {
     expect(Object.keys(c).sort()).toEqual(['approveLabel', 'denyLabel', 'expiresAt', 'id', 'text']);
     expect(isIso(c.expiresAt)).toBe(true);
   }
-  expect(Object.keys(m).sort()).toEqual(['agent', 'audio', 'confirmations', 'createdAt', 'id', 'role', 'sources', 'text']);
+  expect(Object.keys(m).sort()).toEqual(['agent', 'audio', 'clientId', 'confirmations', 'createdAt', 'id', 'role', 'sources', 'text']);
+  // clientId nur an Nutzernachrichten, Agent nur an Antworten
+  if (m.role === 'assistant') expect(m.clientId).toBeNull();
+  if (m.role === 'user') expect(m.agent).toBeNull();
 }
 
 function expectFeatures(f: Json) {
@@ -154,7 +155,8 @@ describe('GET /info', () => {
     const r = await call('/messages', { method: 'OPTIONS' });
     expect(r.status).toBe(204);
     expect(r.headers.get('access-control-allow-origin')).toBe('*');
-    expect(r.headers.get('access-control-allow-headers')).toBe('authorization, content-type');
+    expect(r.headers.get('access-control-allow-headers')).toBe('authorization, content-type, range');
+    expect(r.headers.get('access-control-expose-headers')).toBe('content-range, accept-ranges');
     expect(r.headers.get('access-control-allow-methods')).toBe('GET, POST, DELETE, OPTIONS');
     const info = await call('/info');
     expect(info.headers.get('access-control-allow-origin')).toBe('*');
@@ -248,6 +250,7 @@ describe('Authentifizierung', () => {
     ['GET', '/audio/abc'],
     ['GET', '/messages/1/speech'],
     ['POST', '/confirmations/abc'],
+    ['POST', '/messages/1/report'],
     ['POST', '/auth/logout'],
   ])('%s %s ohne Token → 401 unauthorized', async (method, path) => {
     expectError(await call(path, { method }), 401, 'unauthorized');
@@ -359,6 +362,20 @@ describe('GET /messages', () => {
     expect(some.body.messages).toHaveLength(2);
     expect(some.body.messages.map((m: Json) => m.role)).toEqual(['user', 'assistant']);
     expect(some.body.hasMore).toBe(false);
+    // hasMore in Blätterrichtung: mit after und kleinem limit gibt es noch neuere Nachrichten
+    const page = await call(`/messages?after=${lastId}&limit=1`, { token });
+    expect(page.body.messages.map((m: Json) => m.role)).toEqual(['user']);
+    expect(page.body.hasMore).toBe(true);
+  });
+
+  it('trägt die clientId an der eigenen Nachricht (Zuordnung nach Abbruch)', async () => {
+    const token = await loginAs();
+    const clientId = newClientId();
+    const r = await call('/messages', { method: 'POST', token, json: { text: 'Mit clientId', clientId } });
+    expect(r.body.userMessage.clientId).toBe(clientId);
+    expect(r.body.replies[0].clientId).toBeNull();
+    const listed = await call(`/messages?limit=2`, { token });
+    expect(listed.body.messages.map((m: Json) => m.clientId)).toEqual([clientId, null]);
   });
 
   it('begrenzt limit auf 200 und prüft Parameter', async () => {
@@ -522,24 +539,52 @@ describe('POST /confirmations/:id', () => {
     expect(r.body.replies).toHaveLength(1);
   });
 
-  it('behandelt eine zweite Entscheidung ohne Wirkung (settled null)', async () => {
+  it('Text der Antwort = Zusammenfassung der Bestätigung (wie beim Server)', async () => {
+    const token = await loginAs();
+    const { reply, conf } = await askFor(token, 'lösche das Archiv');
+    expect(reply.text).toBe(conf.text);
+  });
+
+  it('eine zweite Entscheidung ändert nichts und meldet das erste Ergebnis', async () => {
     const token = await loginAs();
     const { conf } = await askFor(token, 'neustart');
     await call(`/confirmations/${conf.id}`, { method: 'POST', token, json: { decision: 'approve' } });
     const again = await call(`/confirmations/${conf.id}`, { method: 'POST', token, json: { decision: 'deny' } });
     expect(again.status).toBe(200);
-    expect(again.body.settled).toBeNull();
-    expect(again.body.replies).toEqual([]);
+    expect(again.body).toEqual({ notice: 'Das wurde schon bestätigt.', settled: 'approved', replies: [] });
   });
 
-  it('prüft ID und decision', async () => {
+  it('prüft ID und decision; unbekannte oder fremde Anfragen → 200 mit Hinweis, settled null', async () => {
     const token = await loginAs();
     expectError(await call('/confirmations/unbekannt', { method: 'POST', token, json: { decision: 'approve' } }), 404, 'not_found');
+    const unknown = await call(`/confirmations/00000000-0000-4000-8000-000000000000`, { method: 'POST', token, json: { decision: 'approve' } });
+    expect(unknown.status).toBe(200);
+    expect(unknown.body).toEqual({ notice: 'Diese Anfrage gibt es nicht (mehr).', settled: null, replies: [] });
     const { conf } = await askFor(token, 'neustart');
     expectError(await call(`/confirmations/${conf.id}`, { method: 'POST', token, json: { decision: 'vielleicht' } }), 400, 'bad_request');
     // fremde Bestätigung
     const other = await loginAs({ username: 'anna@firma.de', password: 'geheim' });
-    expectError(await call(`/confirmations/${conf.id}`, { method: 'POST', token: other, json: { decision: 'approve' } }), 404, 'not_found');
+    const foreign = await call(`/confirmations/${conf.id}`, { method: 'POST', token: other, json: { decision: 'approve' } });
+    expect(foreign.body).toEqual({ notice: 'Diese Anfrage gibt es nicht (mehr).', settled: null, replies: [] });
+  });
+});
+
+describe('POST /messages/:id/report', () => {
+  it('meldet eigene Antworten (204), sonst 404; Grund optional', async () => {
+    const token = await loginAs();
+    const r = await send(token, 'Hallo');
+    const reply = r.body.replies[0];
+    const report = (id: string, json: Json, t = token) => call(`/messages/${id}/report`, { method: 'POST', token: t, json });
+    expect((await report(reply.id, { reason: 'beleidigend' })).status).toBe(204);
+    expect((await report(reply.id, {})).status).toBe(204);
+    expectError(await report(r.body.userMessage.id, {}), 404, 'not_found');
+    expectError(await report('abc', {}), 404, 'not_found');
+    expectError(await report(reply.id, { reason: 'x'.repeat(1001) }), 400, 'bad_request');
+    const other = await loginAs({ username: 'anna@firma.de', password: 'geheim' });
+    expectError(await report(reply.id, {}, other), 404, 'not_found');
+    const stored = await (await fetch(`${mock.url}/__mock/reports`)).json();
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ messageId: reply.id, reason: '' });
   });
 });
 
@@ -652,9 +697,10 @@ describe('POST /transcribe', () => {
     expectError(await call('/transcribe', { method: 'POST', token, body: audioForm({}, { type: 'image/png' }) }), 415, 'audio_unsupported');
   });
 
-  it('antwortet 422 empty_transcript bei leerem Transkript (mockTranscript="")', async () => {
+  it('leeres Transkript: /transcribe → 200 { text: "" }, /audio → 422 empty_transcript', async () => {
     const token = await loginAs();
-    expectError(await call('/transcribe', { method: 'POST', token, body: audioForm({ mockTranscript: '' }) }), 422, 'empty_transcript');
+    const empty = await call('/transcribe', { method: 'POST', token, body: audioForm({ mockTranscript: '' }) });
+    expect([empty.status, empty.body]).toEqual([200, { text: '' }]);
     expectError(
       await call('/audio', { method: 'POST', token, body: audioForm({ kind: 'voice', clientId: newClientId(), durationMs: '10', mockTranscript: '' }) }),
       422,

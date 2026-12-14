@@ -1,4 +1,3 @@
-/// <reference types="jest" />
 import type { Message } from '@/api/types';
 
 import { buildRows, dayKey, dayLabel, formatDuration, formatTime } from '../rows';
@@ -9,6 +8,7 @@ const msg = (id: string, role: Message['role'], createdAt: string, agentName: st
   role,
   text: id,
   createdAt,
+  clientId: null,
   agent: agentName ? { slug: agentName.toLowerCase(), name: agentName } : null,
   sources: [],
   audio: null,

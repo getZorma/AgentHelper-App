@@ -69,8 +69,11 @@ Datentypen (jeweils **erhoben, nicht weitergegeben, nicht optional**, Zweck: **A
 - Der Medien-Foreground-Service (`mediaPlayback`) ist bewusst **nicht** aktiviert (`enableBackgroundPlayback: false`) → keine zweite Erklärung nötig.
 - **Berechtigungen**: `RECORD_AUDIO`, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE(_MICROPHONE)`, `MODIFY_AUDIO_SETTINGS`, `VIBRATE`, `INTERNET`. Keine Speicher-, Standort- oder Kontakt-Berechtigungen.
 - **Klartext-Traffic** (`usesCleartextTraffic=true`): keine Play-Deklaration nötig; Begründung wie ATS (Abschnitt 4).
-- **KI-generierte Inhalte (Play-Richtlinie für Generative-KI-Apps)**: Antworten stammen von KI-Assistenten, die auf dem Firmenserver laufen. Google verlangt für Apps mit generativer KI
-  u. a. eine **Möglichkeit, anstößige KI-Inhalte in der App zu melden**. Die App hat so etwas **nicht** → **offene Entscheidung** (Melden-Funktion in der App oder Rückmeldung über den Serverbetreiber; Richtlinie vor Einreichung prüfen).
+- **KI-generierte Inhalte (Play-Richtlinie [„AI-Generated Content“](https://support.google.com/googleplay/android-developer/answer/13985936), geprüft Dezember 2026)**:
+  Apps mit generativer KI „must contain in-app user reporting or flagging features“, mit denen Nutzer anstößige Inhalte melden können, **ohne die App zu verlassen**;
+  die Meldungen sollen in Filterung und Moderation einfließen. **Umgesetzt:** Antwort gedrückt halten → „Antwort melden“ (optional mit Grund) →
+  `POST /api/app/v1/messages/:id/report`. Die Meldung landet beim Betreiber des Servers im Dashboard unter *Sprache & App › Gemeldete Antworten* (mit Antwort und Frage),
+  der Anweisungen und Wissen der Agenten anpasst. Im Play-Fragebogen „Generative KI“ angeben: Inhalte werden vom Unternehmensserver erzeugt, Meldung in der App vorhanden.
 - **Zugriff auf die App**: Die App funktioniert nur mit einem Server; Play verlangt dafür **Zugangsdaten für das Review** (App-Zugriff → Zugangsdaten angeben, Demo-Server, siehe Abschnitt 6).
 
 ## 4. Apple – „App-Datenschutz“ (Privacy Nutrition Label)
@@ -91,7 +94,9 @@ Bei Warnungen (ITMS-91053) nach dem Upload Kategorie/Grund ergänzen.
 
 **Apple 5.1.2(i) – Weitergabe an KI von Dritten:** Die Richtlinie verlangt, dass offengelegt wird und Zustimmung eingeholt wird, wenn personenbezogene Daten an Dritt-KI gehen.
 Die App selbst sendet nichts an Dritt-KI; der **Server des Unternehmens** entscheidet, welche Modelle er nutzt. Im Review-Hinweis klarstellen (siehe `notes.txt`) und in der Datenschutzerklärung
-darauf hinweisen (Abschnitt 3, ist enthalten). **Offene Entscheidung:** ob ein einmaliger Hinweis beim ersten Login nötig wird („Deine Nachrichten gehen an den Server deines Unternehmens, der KI-Dienste nutzen kann“).
+darauf hinweisen (Abschnitt 3, ist enthalten). **Umgesetzt:** einmaliger Hinweis nach dem ersten Login (pro Server) „Deine Daten und die KI“: Nachrichten und Aufnahmen gehen an den
+Server des Unternehmens und werden dort mit KI verarbeitet, ggf. über KI-Dienste anderer Anbieter; erst nach „Verstanden“ ist der Chat bedienbar. Jederzeit erneut unter
+*Einstellungen › KI und deine Daten*. Im Review-Hinweis erwähnen.
 
 ## 5. Begründung für App Transport Security (Review)
 
@@ -174,6 +179,6 @@ Quellen: [Apple Screenshot-Spezifikationen](https://developer.apple.com/help/app
 - Demo-Server + Demo-Zugang + Review-Kontaktperson + Play-Demo-Video.
 - Entscheidung ATS: Standard (nur lokales Netz für `http`) oder `IOS_ALLOW_ARBITRARY_LOADS=1`.
 - Play-Datensicherheit: Antwort „verschlüsselt bei Übertragung“ trotz optionalem `http`.
-- Play-Richtlinie Generative KI: Melde-Funktion für KI-Inhalte.
-- Apple 5.1.2(i): Hinweis/Zustimmung zur KI-Weitergabe durch den Firmenserver.
+- ~~Play-Richtlinie Generative KI: Melde-Funktion für KI-Inhalte~~ – umgesetzt (Abschnitt 3).
+- ~~Apple 5.1.2(i): Hinweis/Zustimmung zur KI-Weitergabe durch den Firmenserver~~ – umgesetzt (Abschnitt 4).
 - Screenshots erzeugen (iPhone, iPad, Play Telefon + Tablet) und Play-Feature-Grafik.

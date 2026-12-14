@@ -29,13 +29,19 @@ Für Fragen dazu wende dich an die Datenschutz- bzw. IT-Stelle deines Unternehme
 | Anmelde-Token (Sitzung) | angemeldet bleiben | nur an deinen Server (als Authentifizierung bei jeder Anfrage) | im sicheren Speicher des Geräts (iOS Keychain / Android Keystore über SecureStore) |
 | Gerätename und Plattform („iOS“/„Android“) | Anzeige deiner Geräte-Sitzungen im Dashboard deines Unternehmens | nur an deinen Server beim Anmelden | – |
 | Nachrichten, Antworten, Bestätigungen | Chat | nur an deinen Server | beim Server; auf dem Gerät nur zur Anzeige |
+| Gemeldete Antworten (Antwort, deine Frage, optionaler Grund) | Meldung anstößiger oder falscher KI-Antworten | nur an deinen Server; dort sehen sie die Administratoren deines Unternehmens | beim Server |
 | Sprachnachrichten, Diktate, Audioaufnahmen und optionale Notiz | Spracherkennung und Verarbeitung durch den Assistenten | nur an deinen Server | beim Server; auf dem Gerät bis zum erfolgreichen Senden bzw. zur Wiedergabe zwischengespeichert |
 | Vorgelesene Antworten (Audio) | Vorlesen | werden vom Server geladen | vorübergehend im Zwischenspeicher der App |
-| Einstellungen der App (z. B. automatisches Vorlesen, Wiedergabegeschwindigkeit) | App-Komfort | verlassen das Gerät nicht | lokal auf dem Gerät |
+| Einstellungen der App (z. B. automatisches Vorlesen, Wiedergabegeschwindigkeit, bestätigter KI-Hinweis) | App-Komfort | verlassen das Gerät nicht | lokal auf dem Gerät |
 
-Der Server deines Unternehmens kann die Nachrichten an KI-Dienste weitergeben, die das Unternehmen dort eingerichtet hat
-(z. B. ein Sprachmodell oder eine Spracherkennung). Das geschieht außerhalb der App und in der Verantwortung deines Unternehmens.
-Frage dort nach, welche Dienste genutzt werden.
+**Verarbeitung mit KI.** Deine Nachrichten, Sprachnachrichten und Aufnahmen werden auf dem Server deines Unternehmens mit KI verarbeitet
+(Sprachmodell, Spracherkennung, Sprachausgabe). Der Server kann sie dafür an KI-Dienste anderer Anbieter weitergeben, die das Unternehmen
+eingerichtet hat. Das geschieht außerhalb der App und in der Verantwortung deines Unternehmens; frage dort nach, welche Dienste genutzt werden.
+Die App weist dich nach der ersten Anmeldung an einem Server einmal darauf hin; unter *Einstellungen › KI und deine Daten* kannst du den Hinweis
+jederzeit erneut lesen.
+
+**Antworten melden.** KI-Antworten können falsch oder unpassend sein. Hältst du eine Antwort gedrückt, kannst du sie melden (optional mit Grund).
+Die Meldung geht mit der Antwort und deiner Frage an den Server deines Unternehmens; dort sehen sie die Administratoren.
 
 ## 4. Berechtigungen
 
@@ -108,12 +114,18 @@ or IT department. The app provider has no access to this data.
 | Sign-in token (session) | Stay signed in | only your server (as authentication with each request) | In the device's secure storage (iOS Keychain / Android Keystore via SecureStore) |
 | Device name and platform ("iOS"/"Android") | Show your device sessions in your company's dashboard | only your server, when signing in | – |
 | Messages, replies, confirmations | Chat | only your server | On the server; on the device for display only |
+| Reported replies (reply, your question, optional reason) | Reporting offensive or wrong AI replies | only your server; visible to your company's administrators | On the server |
 | Voice messages, dictation, audio recordings and optional note | Speech recognition and processing by the assistant | only your server | On the server; on the device cached until sent or played back |
 | Read-aloud audio | Read-aloud | downloaded from the server | temporarily in the app's cache |
-| App settings (e.g. automatic read-aloud, playback speed) | Convenience | never leave the device | locally on the device |
+| App settings (e.g. automatic read-aloud, playback speed, acknowledged AI notice) | Convenience | never leave the device | locally on the device |
 
-Your company's server may pass messages on to AI services the company has set up there (e.g. a language model or speech recognition).
-This happens outside the app and under your company's responsibility. Ask your company which services are used.
+**Processing with AI.** Your messages, voice messages and recordings are processed with AI on your company's server (language model, speech
+recognition, speech output). The server may pass them on to AI services from other providers that your company has set up. This happens outside
+the app and under your company's responsibility; ask your company which services are used. The app shows a notice about this once after you first
+sign in to a server; you can read it again at any time under *Einstellungen › KI und deine Daten* (Settings › AI and your data).
+
+**Reporting replies.** AI replies can be wrong or inappropriate. Press and hold a reply to report it (optionally with a reason). The report is sent
+with the reply and your question to your company's server, where its administrators can see it.
 
 ## 4. Permissions
 

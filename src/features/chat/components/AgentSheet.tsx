@@ -123,6 +123,7 @@ export function AgentSheet({ visible, onClose }: { visible: boolean; onClose(): 
           loading={busy === '__default__'}
           onPress={() => choose(null)}
           style={styles.defaultButton}
+          testID="agent-option-default"
         />
       </View>
     </Modal>

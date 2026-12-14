@@ -27,6 +27,19 @@ export const chatStrings = {
   stillWorking: 'Die Antwort braucht noch etwas – sie erscheint, sobald sie da ist.',
 
   copied: 'Text kopiert',
+  messageActions: 'Aktionen zur Nachricht',
+  messageActionsHint: 'Gedrückt halten für Kopieren oder Melden',
+  actionCopy: 'Text kopieren',
+  actionReport: 'Antwort melden',
+  reportTitle: 'Antwort melden',
+  reportBody:
+    'Ist die Antwort anstößig, verletzend oder falsch? Die Meldung geht mit der Antwort und deiner Frage an die Administration deiner Firma.',
+  reportReasonLabel: 'Was stimmt nicht? (optional)',
+  reportReasonPlaceholder: 'z. B. beleidigend, falsch, unpassend',
+  reportSubmit: 'Melden',
+  reportCancel: 'Abbrechen',
+  reportDone: 'Danke! Die Antwort wurde gemeldet.',
+  reportFailed: 'Die Meldung hat nicht geklappt. Versuch es gleich noch einmal.',
   copyCode: 'Kopieren',
   codeCopied: 'Kopiert',
   sources: 'Quellen',
@@ -38,6 +51,18 @@ export const chatStrings = {
   confirmationExpired: 'Abgelaufen',
   confirmationExpiresAt: (time: string) => `Gültig bis ${time}`,
   confirmationFailed: 'Die Entscheidung konnte nicht übermittelt werden.',
+
+  aiNoticeTitle: 'Deine Daten und die KI',
+  aiNoticeIntro: (host: string) =>
+    `Was du schreibst, sprichst oder aufnimmst, geht an den AgentHelper-Server deines Unternehmens${host ? ` (${host})` : ''}.`,
+  aiNoticePoints: [
+    'Dort beantworten KI-Modelle deine Nachrichten. Sprachnachrichten und Aufnahmen werden dafür in Text umgewandelt, Antworten auf Wunsch vorgelesen.',
+    'Je nach Einrichtung nutzt der Server dafür KI-Dienste anderer Anbieter. Welche das sind, sagt dir deine Administration.',
+    'KI-Antworten können falsch sein. Prüf wichtige Angaben. Eine anstößige oder falsche Antwort meldest du, indem du sie gedrückt hältst.',
+  ],
+  aiNoticeAccept: 'Verstanden',
+  aiNoticeClose: 'Schließen',
+  aiNoticePrivacy: 'Datenschutzerklärung',
 
   agentSheetTitle: 'Mit wem möchtest du sprechen?',
   agentPersonal: 'Persönlich',

@@ -1,4 +1,3 @@
-/// <reference types="jest" />
 import type { Message, SendResult } from '@/api/types';
 
 import { compareIds, type PendingItem, useChatStore } from '../store';
@@ -8,6 +7,7 @@ const msg = (id: string, role: Message['role'] = 'assistant', extra: Partial<Mes
   role,
   text: `Text ${id}`,
   createdAt: '2026-01-01T10:00:00.000Z',
+  clientId: null,
   agent: null,
   sources: [],
   audio: null,

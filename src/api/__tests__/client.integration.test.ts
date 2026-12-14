@@ -1,7 +1,6 @@
 /**
  * Integrationstest: echter API-Client gegen den echten Mock-Server (eigener Prozess, freier Port).
  */
-/// <reference types="jest" />
 import { type MockProcess, spawnMock } from '../../../tools/__tests__/helpers/spawn-mock';
 import { ApiError, checkServer, createApiClient, fetchServerInfo, login } from '../client';
 

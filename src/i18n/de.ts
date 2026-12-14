@@ -82,6 +82,7 @@ export const de = {
 
     about: 'Über die App',
     version: 'Version',
+    aiNotice: 'KI und deine Daten',
     privacy: 'Datenschutz',
     help: 'Hilfe',
     opensInBrowser: 'Öffnet im Browser',

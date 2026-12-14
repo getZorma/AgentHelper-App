@@ -1,4 +1,3 @@
-/// <reference types="node" />
 /**
  * Startet tools/mock-server.ts als eigenen Prozess (Node führt TypeScript nativ aus) auf einem freien Port.
  * Wird von den Mock-Tests und den Integrationstests des API-Clients genutzt.

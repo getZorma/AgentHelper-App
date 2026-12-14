@@ -3,9 +3,10 @@
  * optimistisch als offene Nachricht anzeigen → hochladen → auflösen bzw. als fehlgeschlagen markieren.
  * Läuft unabhängig von Komponenten weiter (z. B. wenn die Aufnahme-Seite geschlossen wird).
  */
-import { ApiError, type ApiClient } from '@/api/client';
+import { ApiError, mayHaveArrived, type ApiClient } from '@/api/client';
 import type { AudioKind, Message, SendResult } from '@/api/types';
 import { compareIds, useChatStore } from '@/features/chat/store';
+import { syncAgentFrom } from '@/state/me';
 import { getApi } from '@/state/session';
 
 import { toUploadFile } from './recordingOptions';
@@ -30,13 +31,6 @@ export type AudioSendInput = {
 
 export type AudioSendOutcome = { ok: true; result: SendResult } | { ok: false; error: string };
 
-/** Fehler, nach denen die Aufnahme trotzdem beim Server angekommen sein kann. */
-function mayHaveArrived(e: unknown): boolean {
-  if (!(e instanceof ApiError)) return true;
-  if (e.kind !== 'http') return e.kind !== 'aborted';
-  return e.code === 'in_progress' || [408, 502, 503, 504].includes(e.status);
-}
-
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function lastMessageId(): string | null {
@@ -46,9 +40,9 @@ function lastMessageId(): string | null {
 
 /**
  * Nach Verbindungsabbruch nachsehen, ob die Aufnahme angekommen ist (Server arbeitet weiter).
- * Zuordnung über Art und Länge der Aufnahme, da Nachrichten keine clientId tragen.
+ * Zuordnung über die `clientId` an der Nutzernachricht.
  */
-async function recover(api: ApiClient, input: AudioSendInput, sinceId: string | null): Promise<SendResult | null> {
+async function recover(api: ApiClient, clientId: string, sinceId: string | null): Promise<SendResult | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
     await wait(1500 * (attempt + 1));
     let page;
@@ -57,18 +51,10 @@ async function recover(api: ApiClient, input: AudioSendInput, sinceId: string | 
     } catch {
       continue;
     }
-    const mine = [...page.messages]
-      .reverse()
-      .find(
-        (m) =>
-          m.role === 'user' &&
-          m.audio?.kind === input.kind &&
-          Math.abs(m.audio.durationMs - input.durationMs) < 2000 &&
-          (!sinceId || compareIds(m.id, sinceId) > 0),
-      );
+    const mine = page.messages.find((m) => m.role === 'user' && m.clientId === clientId);
     if (!mine) continue;
     const replies: Message[] = page.messages.filter((m) => m.role === 'assistant' && compareIds(m.id, mine.id) > 0);
-    return { clientId: '', userMessage: mine, replies };
+    return { clientId, userMessage: mine, replies };
   }
   return null;
 }
@@ -90,6 +76,7 @@ async function run(api: ApiClient, clientId: string, input: AudioSendInput): Pro
       note: input.kind === 'recording' ? input.note : undefined,
     });
     store().resolvePending(clientId, result);
+    syncAgentFrom(result.replies);
     maybeAutoPlay(result.replies, { triggeredByVoice: input.kind === 'voice' });
     return { ok: true, result };
   } catch (e) {
@@ -98,9 +85,8 @@ async function run(api: ApiClient, clientId: string, input: AudioSendInput): Pro
       return { ok: false, error: e.message };
     }
     if (mayHaveArrived(e)) {
-      const found = await recover(api, input, sinceId);
-      if (found) {
-        const result = { ...found, clientId };
+      const result = await recover(api, clientId, sinceId);
+      if (result) {
         store().resolvePending(clientId, result);
         if (result.replies.length) maybeAutoPlay(result.replies, { triggeredByVoice: input.kind === 'voice' });
         else store().setAwaitingReplyAfter(result.userMessage.id);

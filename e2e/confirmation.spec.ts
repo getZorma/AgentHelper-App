@@ -11,8 +11,9 @@ test.describe('Bestätigungen', () => {
     await expect(approve(page)).toHaveCount(1, { timeout: 20_000 });
   });
 
-  test('Anfrage zeigt Zusammenfassung und beide Knöpfe', async ({ page }) => {
+  test('Anfrage zeigt Zusammenfassung (nur einmal, in der Karte) und beide Knöpfe', async ({ page }) => {
     await expect(page.getByText('Daten löschen?').first()).toBeVisible();
+    await expect(page.getByText('Daten löschen?')).toHaveCount(1);
     await expect(approve(page)).toContainText('Ausführen');
     await expect(deny(page)).toContainText('Abbrechen');
   });

@@ -88,30 +88,39 @@ export default function RootLayout() {
           <QueryClientProvider client={queryClient}>
             <ThemeProvider value={navigationTheme}>
               <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-              <Stack
-                screenOptions={{
-                  headerShown: false,
-                  contentStyle: { backgroundColor: colors.background },
-                  title: de.common.appName,
-                }}
-              >
-                <Stack.Screen name="index" options={{ animation: 'none' }} />
+              {/*
+                Erst navigieren, wenn klar ist, ob jemand angemeldet ist. Sonst griffe die Weiche unten schon beim Laden
+                und ein direkt aufgerufenes /settings oder /record (Neuladen im Web, Deep Link) landete im Chat.
+                Solange bleibt das Startbild stehen.
+              */}
+              {status === 'loading' ? (
+                <View style={{ flex: 1, backgroundColor: colors.background }} />
+              ) : (
+                <Stack
+                  screenOptions={{
+                    headerShown: false,
+                    contentStyle: { backgroundColor: colors.background },
+                    title: de.common.appName,
+                  }}
+                >
+                  <Stack.Screen name="index" options={{ animation: 'none' }} />
 
-                {/*
-                  Weiche. `redirectTo` tauscht den Screen im selben Render aus: nach dem Anmelden liegt der Chat
-                  an der Stelle des Logins, nach dem Abmelden (oder abgelaufener Sitzung) umgekehrt – ohne dass
-                  ein geschützter Screen je ohne Sitzung rendert. Solange die Sitzung lädt, führt alles auf `index`.
-                */}
-                <Stack.Protected guard={status === 'signedOut'} redirectTo={status === 'loading' ? 'index' : 'chat'}>
-                  <Stack.Screen name="login" options={{ animation: 'fade' }} />
-                </Stack.Protected>
+                  {/*
+                    Weiche. `redirectTo` tauscht den Screen im selben Render aus: nach dem Anmelden liegt der Chat
+                    an der Stelle des Logins, nach dem Abmelden (oder abgelaufener Sitzung) umgekehrt – ohne dass
+                    ein geschützter Screen je ohne Sitzung rendert.
+                  */}
+                  <Stack.Protected guard={status === 'signedOut'} redirectTo="chat">
+                    <Stack.Screen name="login" options={{ animation: 'fade' }} />
+                  </Stack.Protected>
 
-                <Stack.Protected guard={status === 'signedIn'} redirectTo={status === 'loading' ? 'index' : 'login'}>
-                  <Stack.Screen name="chat" options={{ animation: 'fade' }} />
-                  <Stack.Screen name="record" options={{ presentation: 'modal' }} />
-                  <Stack.Screen name="settings" />
-                </Stack.Protected>
-              </Stack>
+                  <Stack.Protected guard={status === 'signedIn'} redirectTo="login">
+                    <Stack.Screen name="chat" options={{ animation: 'fade' }} />
+                    <Stack.Screen name="record" options={{ presentation: 'modal' }} />
+                    <Stack.Screen name="settings" />
+                  </Stack.Protected>
+                </Stack>
+              )}
             </ThemeProvider>
           </QueryClientProvider>
         </KeyboardProvider>

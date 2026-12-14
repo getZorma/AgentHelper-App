@@ -1,5 +1,7 @@
-/// <reference types="jest" />
 import type { LoginResponse } from '@/api/types';
+
+// Audio-Funktionen (Rekorder, Wiedergabe) braucht dieser Test nicht – nur das Aufräumen beim Abmelden.
+jest.mock('@/features/audio', () => ({ clearAudioCache: jest.fn() }));
 
 const USER = { id: 'u1', displayName: 'Demo Nutzer', email: 'demo@zorma.test' };
 const LOGIN: LoginResponse = { token: 'tok-123', expiresAt: new Date(Date.now() + 90 * 86_400_000).toISOString(), user: USER };
@@ -31,7 +33,10 @@ function load() {
   const session = require('../session') as typeof import('../session');
   const SecureStore = require('expo-secure-store') as typeof import('expo-secure-store') & { __store: Map<string, string> };
   const AsyncStorage = require('@react-native-async-storage/async-storage').default as typeof import('@react-native-async-storage/async-storage').default;
-  return { ...session, SecureStore, AsyncStorage };
+  const chat = require('@/features/chat/store') as typeof import('@/features/chat/store');
+  const audio = require('@/features/audio') as { clearAudioCache: jest.Mock };
+  const me = require('../me') as typeof import('../me');
+  return { ...session, SecureStore, AsyncStorage, useChatStore: chat.useChatStore, clearAudioCache: audio.clearAudioCache, useMeStore: me.useMeStore };
 }
 
 const realFetch = globalThis.fetch;
@@ -121,14 +126,21 @@ describe('signIn', () => {
 });
 
 describe('signOut', () => {
-  it('meldet sofort ab, widerruft das Token auf dem Server, löscht Speicher und Chat', async () => {
-    const { useSession, SecureStore } = load();
+  it('meldet sofort ab, widerruft das Token auf dem Server, löscht Speicher, Chat, Profil und Audiodateien', async () => {
+    const { useSession, SecureStore, useChatStore, clearAudioCache, useMeStore } = load();
     await useSession.getState().signIn('x.de', 'a', 'b');
+    useChatStore.getState().mergeMessages([
+      { id: '1', role: 'user', text: 'Geheim', createdAt: new Date().toISOString(), clientId: 'c1', agent: null, sources: [], audio: null, confirmations: [] },
+    ]);
+    useMeStore.setState({ me: { user: USER, currentAgent: null, agents: [], features: { speechToText: true, textToSpeech: true, maxAudioSeconds: 60, maxAudioBytes: 1 } } });
+    clearAudioCache.mockClear();
     calls.length = 0;
     await useSession.getState().signOut();
     expect(useSession.getState()).toMatchObject({ status: 'signedOut', token: null, user: null, baseUrl: null });
     expect(await SecureStore.getItemAsync('agenthelper.session')).toBeNull();
-    // Hinweis: Das Leeren des Chat-Stores läuft über `import()`, das jest-expo nicht transformiert (siehe Bericht).
+    expect(useChatStore.getState().messages).toEqual([]);
+    expect(useMeStore.getState().me).toBeNull();
+    expect(clearAudioCache).toHaveBeenCalledTimes(1);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ url: 'https://x.de/api/app/v1/auth/logout', method: 'POST' });
     expect(calls[0].headers.authorization).toBe('Bearer tok-123');

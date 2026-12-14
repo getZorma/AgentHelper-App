@@ -1,4 +1,3 @@
-/// <reference types="jest" />
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import React from 'react';
 

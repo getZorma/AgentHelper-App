@@ -4,9 +4,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
-import { ApiError, type ApiClient } from '@/api/client';
+import { ApiError, mayHaveArrived, type ApiClient } from '@/api/client';
 import type { Message, SendResult } from '@/api/types';
 import { maybeAutoPlay, retryAudioPending } from '@/features/audio';
+import { syncAgentFrom } from '@/state/me';
 
 import { compareIds, useChatStore } from './store';
 import { chatStrings as s } from './strings';
@@ -35,6 +36,28 @@ export function newClientId(): string {
     const r = (Math.random() * 16) | 0;
     return (ch === 'x' ? r : (r & 0x3) | 0x8).toString(16);
   });
+}
+
+/** Höchstens so viele Seiten holt ein Abruf neuer Nachrichten auf einmal (je 200). */
+const MAX_POLL_PAGES = 5;
+
+/**
+ * Holt alles nach der letzten bekannten Nachricht (`after`, bei `hasMore` seitenweise weiter) und liefert,
+ * was noch nicht im Store ist. Ohne Verlauf die letzte Seite.
+ */
+async function fetchNewer(api: ApiClient): Promise<Message[]> {
+  let after = lastId();
+  if (!after) return (await api.listMessages({ limit: PAGE_SIZE })).messages;
+  const known = new Set(useChatStore.getState().messages.map((m) => m.id));
+  const fresh: Message[] = [];
+  for (let i = 0; i < MAX_POLL_PAGES; i++) {
+    const page = await api.listMessages({ after, limit: 200 });
+    fresh.push(...page.messages.filter((m) => !known.has(m.id)));
+    const last = page.messages.at(-1)?.id;
+    if (!page.hasMore || !last) break;
+    after = last;
+  }
+  return fresh;
 }
 
 /** Lädt die letzten Nachrichten in den Store. `false` bei Fehler. */
@@ -75,10 +98,7 @@ export function useChatSync(api: ApiClient) {
     if (st.pending.some((p) => p.status === 'sending')) return;
     pollBusy.current = true;
     try {
-      const after = lastId();
-      const page = await api.listMessages(after ? { after, limit: 200 } : { limit: PAGE_SIZE });
-      const known = new Set(useChatStore.getState().messages.map((m) => m.id));
-      const fresh = page.messages.filter((m) => !known.has(m.id));
+      const fresh = await fetchNewer(api);
       if (fresh.length) {
         useChatStore.getState().mergeMessages(fresh);
         settleAwaiting(fresh);
@@ -163,25 +183,12 @@ export function useChatSync(api: ApiClient) {
   return { initial, older, loadInitial, loadOlder, poll };
 }
 
-/**
- * Fehler, nach denen die Nachricht trotzdem beim Server angekommen sein kann:
- * `running` – der Server arbeitet (vermutlich) noch daran (Abbruch, Zeitüberschreitung, Gateway-Timeout, in_progress);
- * `failed` – gespeichert, aber der Agentenlauf ist gescheitert (500); `no` – sicher nicht angekommen.
- */
-function arrival(e: unknown): 'running' | 'failed' | 'no' {
-  if (!(e instanceof ApiError) || e.kind !== 'http') return 'running';
-  if (e.code === 'in_progress' || [408, 409, 502, 503, 504].includes(e.status)) return 'running';
-  if (e.status >= 500) return 'failed';
-  return 'no';
-}
-
 /** Taucht eine eigene, als fehlgeschlagen markierte Nachricht doch im Verlauf auf, den lokalen Eintrag entfernen. */
 function reconcileFailed(incoming: Message[]) {
   const st = useChatStore.getState();
   for (const m of incoming) {
-    if (m.role !== 'user') continue;
-    const p = st.pending.find((x) => x.status === 'failed' && x.kind === 'text' && x.text.trim() === m.text.trim());
-    if (p) st.removePending(p.clientId);
+    if (m.role !== 'user' || !m.clientId) continue;
+    if (st.pending.some((x) => x.clientId === m.clientId && x.status === 'failed')) st.removePending(m.clientId);
   }
 }
 
@@ -189,19 +196,10 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * Nach Abbruch/Netzfehler: Der Server arbeitet weiter. Per `GET /messages?after=` nachsehen, ob die Nachricht
- * angekommen ist (und ggf. schon beantwortet wurde). Gibt `true` zurück, wenn sie gefunden wurde.
+ * angekommen ist (Zuordnung über die `clientId`) und ggf. schon beantwortet wurde. `true`, wenn sie gefunden wurde.
  */
-async function recover(
-  api: ApiClient,
-  clientId: string,
-  text: string,
-  sinceId: string | null,
-  /** Wird gesetzt, wenn der Lauf gescheitert ist: dann nicht auf eine Antwort warten, sondern den Fehler als Hinweis zeigen. */
-  failure?: string,
-): Promise<boolean> {
-  const wanted = text.trim();
-  const attempts = failure ? 1 : 3;
-  for (let attempt = 0; attempt < attempts; attempt++) {
+async function recover(api: ApiClient, clientId: string, sinceId: string | null): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt) await wait(1500 * attempt);
     let page;
     try {
@@ -209,7 +207,7 @@ async function recover(
     } catch {
       continue;
     }
-    const mine = [...page.messages].reverse().find((m) => m.role === 'user' && m.text.trim() === wanted);
+    const mine = page.messages.find((m) => m.role === 'user' && m.clientId === clientId);
     if (!mine) {
       // Evtl. noch nicht gespeichert – kurz danach erneut schauen.
       continue;
@@ -219,7 +217,6 @@ async function recover(
     st.mergeMessages(page.messages);
     const replies = page.messages.filter((m) => m.role === 'assistant' && compareIds(m.id, mine.id) > 0);
     if (replies.length) maybeAutoPlay(replies, { triggeredByVoice: false });
-    else if (failure) st.addNotice(failure);
     else st.setAwaitingReplyAfter(mine.id);
     return true;
   }
@@ -235,6 +232,7 @@ export function useSendText(api: ApiClient) {
         const r: SendResult = await api.sendMessage({ text, clientId });
         useChatStore.getState().resolvePending(clientId, r);
         settleAwaiting(r.replies);
+        syncAgentFrom(r.replies);
         maybeAutoPlay(r.replies, { triggeredByVoice: false });
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) {
@@ -242,10 +240,7 @@ export function useSendText(api: ApiClient) {
           return;
         }
         const message = e instanceof ApiError && e.kind === 'http' && e.message ? e.message : s.sendFailed;
-        const state = arrival(e);
-        if (state !== 'no' && (await recover(api, clientId, text, sinceId, state === 'failed' ? message : undefined))) {
-          return;
-        }
+        if (mayHaveArrived(e) && (await recover(api, clientId, sinceId))) return;
         useChatStore.getState().failPending(clientId, message);
       }
     },

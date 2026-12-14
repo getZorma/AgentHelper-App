@@ -1,7 +1,5 @@
-import * as Clipboard from 'expo-clipboard';
-import * as Haptics from 'expo-haptics';
 import { memo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Message, SourceRef } from '@/api/types';
 import { MessageAudio, SpeakButton } from '@/features/audio';
@@ -12,13 +10,17 @@ import { Markdown, openLink } from '../markdown';
 import { formatTime } from '../rows';
 import { useChatStore } from '../store';
 import { chatStrings as s } from '../strings';
-import { showToast } from '../toast';
 import { ConfirmationCard } from './ConfirmationCard';
+import { copyMessage } from './MessageActions';
 
-async function copyText(text: string) {
-  await Clipboard.setStringAsync(text);
-  if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-  showToast(s.copied);
+/**
+ * Wartet eine Antwort auf Bestätigung, ist ihr Text genau die Zusammenfassung der Karte (Vertrag) – dann nur die
+ * Karte zeigen, nicht denselben Text zweimal.
+ */
+export function bodyText(message: Message): string {
+  const text = message.text.trim();
+  if (message.role === 'assistant' && message.confirmations.some((c) => c.text.trim() === text)) return '';
+  return text;
 }
 
 function SourceChips({ sources }: { sources: SourceRef[] }) {
@@ -94,13 +96,24 @@ function UserAudioBody({ message }: { message: Message }) {
   );
 }
 
-type Props = { message: Message; agentLabel: string | null; continued: boolean };
+function openActions(message: Message, onActions?: (m: Message) => void) {
+  if (onActions) onActions(message);
+  else void copyMessage(message);
+}
 
-/** Eine Nachricht im Verlauf – Nutzer rechts, Assistent links. Langes Drücken kopiert den Text. */
-export const MessageBubble = memo(function MessageBubble({ message, agentLabel, continued }: Props) {
+type Props = {
+  message: Message;
+  agentLabel: string | null;
+  continued: boolean;
+  /** Langes Drücken: Aktionen (Kopieren, Antwort melden). Ohne Angabe kopiert langes Drücken den Text. */
+  onActions?(message: Message): void;
+};
+
+/** Eine Nachricht im Verlauf – Nutzer rechts, Assistent links. Langes Drücken öffnet die Aktionen. */
+export const MessageBubble = memo(function MessageBubble({ message, agentLabel, continued, onActions }: Props) {
   const { colors, font, radius } = useTheme();
   const isUser = message.role === 'user';
-  const copyable = message.audio?.transcript && !message.text.trim() ? message.audio.transcript : message.text;
+  const text = bodyText(message);
 
   return (
     <View
@@ -114,9 +127,13 @@ export const MessageBubble = memo(function MessageBubble({ message, agentLabel, 
         </View>
       ) : null}
       <Pressable
-        onLongPress={() => copyText(copyable)}
+        onLongPress={() => openActions(message, onActions)}
         delayLongPress={350}
-        accessibilityHint={s.copied}
+        accessibilityHint={s.messageActionsHint}
+        accessibilityActions={[{ name: 'longpress', label: s.messageActions }]}
+        onAccessibilityAction={(e) => {
+          if (e.nativeEvent.actionName === 'longpress') openActions(message, onActions);
+        }}
         style={[
           styles.bubble,
           isUser
@@ -138,7 +155,7 @@ export const MessageBubble = memo(function MessageBubble({ message, agentLabel, 
       >
         {isUser && message.audio ? (
           <UserAudioBody message={message} />
-        ) : message.text.trim() ? (
+        ) : text ? (
           <Markdown text={message.text} tone={isUser ? 'user' : 'assistant'} />
         ) : null}
 

@@ -25,7 +25,8 @@ export type ServerInfo = {
 
 export type User = { id: string; displayName: string; email: string };
 
-export type LoginRequest = { username: string; password: string; deviceName: string; platform: Platform };
+/** `deviceName` und `platform` sind optional (Anzeige in der Geräteliste des Dashboards). */
+export type LoginRequest = { username: string; password: string; deviceName?: string; platform?: Platform };
 export type LoginResponse = { token: string; expiresAt: string; user: User };
 
 export type AgentSummary = { slug: string; name: string; description: string; personal?: boolean };
@@ -55,16 +56,26 @@ export type Message = {
   role: 'user' | 'assistant';
   text: string;
   createdAt: string;
+  /** `clientId` der App an Nutzernachrichten (Zuordnung nach Verbindungsabbruch), bei Antworten `null`. */
+  clientId: string | null;
+  /** Bei Nutzernachrichten immer `null`. */
   agent: { slug: string; name: string } | null;
   sources: SourceRef[];
   audio: AudioRef | null;
   confirmations: ConfirmationRequest[];
 };
 
+/**
+ * `hasMore` gilt in Blätterrichtung: ohne `after` gibt es ältere Nachrichten als diese Seite (weiter mit `before`),
+ * mit `after` weitere neuere (weiter mit `after` = letzte ID dieser Seite).
+ */
 export type MessagesPage = { messages: Message[]; hasMore: boolean };
 
 export type SendMessageRequest = { text: string; clientId: string };
 export type SendResult = { clientId: string; userMessage: Message; replies: Message[] };
+
+/** `POST /messages/:id/report` – Antwort des Assistenten melden (anstößig oder falsch). Antwort: 204. */
+export type ReportRequest = { reason?: string };
 
 export type ConfirmationDecision = 'approve' | 'deny';
 export type ConfirmationResult = {
@@ -79,6 +90,7 @@ export type ApiErrorCode =
   | 'rate_limited'
   | 'app_disabled'
   | 'speech_not_configured'
+  | 'speech_failed'
   | 'audio_too_large'
   | 'audio_unsupported'
   | 'empty_transcript'

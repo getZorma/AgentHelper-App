@@ -25,10 +25,39 @@ export async function fillLogin(
   await tid(page, 'login-password').fill(o.password ?? DEMO.password);
 }
 
-export async function login(page: Page, o: Parameters<typeof fillLogin>[1] = {}) {
+/**
+ * Meldet an und bestätigt den einmaligen Hinweis „Deine Daten und die KI“ (erscheint pro Server einmal nach dem
+ * ersten Login; jeder Test startet mit frischem Browser-Speicher).
+ */
+export async function login(page: Page, o: Parameters<typeof fillLogin>[1] & { keepAiNotice?: boolean } = {}) {
   await fillLogin(page, o);
   await tid(page, 'login-submit').click();
   await expect(tid(page, 'chat-input')).toBeVisible({ timeout: 20_000 });
+  if (!o.keepAiNotice) await acceptAiNotice(page);
+}
+
+export async function acceptAiNotice(page: Page) {
+  await expect(tid(page, 'ai-notice')).toBeVisible({ timeout: 10_000 });
+  await tid(page, 'ai-notice-accept').click();
+  await expect(tid(page, 'ai-notice')).toHaveCount(0);
+}
+
+/** Abmelden über die Einstellungen (mit Rückfrage). */
+export async function logout(page: Page) {
+  await tid(page, 'settings-button').click();
+  await tid(page, 'settings-logout').click();
+  await tid(page, 'settings-logout-dialog-confirm').click();
+  await expect(tid(page, 'login-submit')).toBeVisible({ timeout: 15_000 });
+}
+
+/** Langes Drücken auf eine Nachricht (öffnet die Aktionen: Kopieren, Antwort melden). */
+export async function longPress(page: Page, target: Locator) {
+  const box = await target.boundingBox();
+  if (!box) throw new Error('Nachricht nicht sichtbar');
+  await page.mouse.move(box.x + Math.min(40, box.width / 2), box.y + Math.min(20, box.height / 2));
+  await page.mouse.down();
+  await page.waitForTimeout(700);
+  await page.mouse.up();
 }
 
 /** Schreibt eine Nachricht und sendet sie über den Senden-Knopf. */

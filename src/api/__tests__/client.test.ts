@@ -1,4 +1,3 @@
-/// <reference types="jest" />
 import { ApiError, createApiClient, fetchServerInfo, hostOf, isInsecureRemoteUrl, login, normalizeBaseUrl, checkServer } from '../client';
 
 describe('normalizeBaseUrl', () => {

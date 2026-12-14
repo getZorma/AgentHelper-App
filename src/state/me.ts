@@ -3,9 +3,9 @@ import { useCallback } from 'react';
 import { create } from 'zustand';
 
 import { ApiError } from '@/api/client';
-import type { Me } from '@/api/types';
+import type { Me, Message } from '@/api/types';
 
-import { getApi, useSession } from './session';
+import { getApi } from './session';
 
 type MeState = {
   me: Me | null;
@@ -52,13 +52,21 @@ export async function setCurrentAgent(slug: string | null): Promise<void> {
   useMeStore.setState({ me, error: null });
 }
 
-// Profil gehört zur Sitzung: bei Ab- oder Ummeldung verwerfen.
-useSession.subscribe((state, prev) => {
-  if (state.token !== prev.token) {
-    inflight = null;
-    useMeStore.setState({ me: null, loading: false, error: null });
-  }
-});
+/**
+ * Nach Antworten des Servers: Hat sich der aktive Agent geändert (Befehl `/agent …`, „IT-Support, …“, Antwort von
+ * einem anderen Agenten), das Profil neu laden, damit die Kopfzeile stimmt. Antworten ohne Agent sind Befehle oder
+ * Hinweise – auch dann lieber nachsehen.
+ */
+export function syncAgentFrom(replies: Message[]): void {
+  const current = useMeStore.getState().me?.currentAgent?.slug ?? null;
+  if (replies.some((m) => m.role === 'assistant' && (m.agent === null || m.agent.slug !== current))) void refreshMe();
+}
+
+/** Profil verwerfen – ruft `state/session.ts` bei jeder Ab- oder Ummeldung auf (das Profil gehört zur Sitzung). */
+export function resetMe(): void {
+  inflight = null;
+  useMeStore.setState({ me: null, loading: false, error: null });
+}
 
 export function useMe(): {
   me: Me | null;

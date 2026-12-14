@@ -1,4 +1,3 @@
-/// <reference types="jest" />
 import { DEFAULT_PREFERENCES, usePreferences } from '../preferences';
 
 beforeEach(() => usePreferences.setState({ ...DEFAULT_PREFERENCES }));

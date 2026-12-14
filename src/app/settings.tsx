@@ -8,6 +8,7 @@ import { Platform, Pressable, Switch, View } from 'react-native';
 import { hostOf } from '@/api/client';
 import { Button, ConfirmDialog, Header, Icon, openExternal, Screen, SegmentedControl, Text, type IconName } from '@/components/ui';
 import { PRIVACY_URL, SUPPORT_URL } from '@/config';
+import { AiNotice } from '@/features/chat/components/AiNotice';
 import { de, formatNumber } from '@/i18n/de';
 import { useMe } from '@/state/me';
 import { PLAYBACK_RATES, usePreferences, type AutoPlayReplies } from '@/state/preferences';
@@ -50,6 +51,7 @@ export default function SettingsScreen() {
 
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [aiNotice, setAiNotice] = useState(false);
 
   useEffect(() => {
     // Aktuellen Stand holen: Die Administration kann Vorlesen jederzeit ein- oder ausschalten.
@@ -209,6 +211,8 @@ export default function SettingsScreen() {
         <Group>
           <ValueRow label={t.version} value={version} testID="settings-version" />
           <Divider />
+          <LinkRow icon="agent" label={t.aiNotice} onPress={() => setAiNotice(true)} testID="settings-ai-notice" external={false} />
+          <Divider />
           <LinkRow icon="shield" label={t.privacy} onPress={() => void openExternal(PRIVACY_URL)} testID="settings-privacy" />
           <Divider />
           <LinkRow icon="help" label={t.help} onPress={() => void openExternal(SUPPORT_URL)} testID="settings-help" />
@@ -216,6 +220,8 @@ export default function SettingsScreen() {
       </Section>
 
       <Button testID="settings-logout" title={t.logout} icon="logout" variant="danger" block onPress={() => setConfirmLogout(true)} />
+
+      <AiNotice visible={aiNotice} mode="view" onAccept={() => setAiNotice(false)} />
 
       <ConfirmDialog
         testID="settings-logout-dialog"
@@ -296,15 +302,28 @@ function ValueRow({ label, value, testID }: { label: string; value: string; test
   );
 }
 
-function LinkRow({ icon, label, onPress, testID }: { icon: IconName; label: string; onPress(): void; testID?: string }) {
+function LinkRow({
+  icon,
+  label,
+  onPress,
+  testID,
+  external = true,
+}: {
+  icon: IconName;
+  label: string;
+  onPress(): void;
+  testID?: string;
+  /** Öffnet im Browser (Standard) – sonst ein Dialog in der App. */
+  external?: boolean;
+}) {
   const { colors, spacing } = useTheme();
   return (
     <Pressable
       testID={testID}
       onPress={onPress}
-      accessibilityRole="link"
+      accessibilityRole={external ? 'link' : 'button'}
       accessibilityLabel={label}
-      accessibilityHint={t.opensInBrowser}
+      accessibilityHint={external ? t.opensInBrowser : undefined}
       style={({ pressed }) => ({
         flexDirection: 'row',
         alignItems: 'center',
@@ -317,7 +336,7 @@ function LinkRow({ icon, label, onPress, testID }: { icon: IconName; label: stri
     >
       <Icon name={icon} size={22} color="textMuted" />
       <Text style={{ flex: 1 }}>{label}</Text>
-      <Icon name="external" size={18} color="textSubtle" />
+      <Icon name={external ? 'external' : 'chevron-right'} size={18} color="textSubtle" />
     </Pressable>
   );
 }

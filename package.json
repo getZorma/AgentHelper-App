@@ -58,7 +58,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.app.json",
     "test": "jest",
     "mock-server": "node tools/mock-server.ts",
     "e2e:web": "node scripts/e2e/build-web.mjs && playwright test",

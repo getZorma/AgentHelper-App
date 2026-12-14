@@ -1,4 +1,3 @@
-/// <reference types="jest" />
 import { effectiveLimitMs, formatDuration, formatLimit, meteringToLevel, pushLevel, spokenDuration } from '../format';
 
 describe('formatDuration', () => {

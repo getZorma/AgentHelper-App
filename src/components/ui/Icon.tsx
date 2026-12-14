@@ -31,6 +31,7 @@ const ICONS = {
   keyboard: { ios: 'keyboard', material: 'keyboard' },
   plus: { ios: 'plus', material: 'add' },
   trash: { ios: 'trash', material: 'delete' },
+  flag: { ios: 'flag', material: 'flag' },
 
   // Audio
   mic: { ios: 'mic', material: 'mic' },

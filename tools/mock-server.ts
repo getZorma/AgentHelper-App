@@ -15,7 +15,8 @@
  *   MOCK_MAX_AUDIO_BYTES / MOCK_MAX_AUDIO_SECONDS  Grenzen laut /info (Standard 26214400 / 3600)
  *   MOCK_TRANSCRIPT="Das ist eine Testaufnahme."   Transkript für /audio und /transcribe
  *
- * Auslöser im Chat: „quelle“/„vpn“ → Antwort mit Quellen · „lösch“/„neustart“ → Bestätigungsanfrage ·
+ * Auslöser im Chat: „quelle“/„vpn“ → Antwort mit Quellen · „lösch“/„neustart“ → Bestätigungsanfrage (Text der Antwort =
+ * Zusammenfassung, wie beim Server) ·
  * „/agents“, „/agent <name>“, „IT-Support, …“ → Agentenbefehle (Antwort ohne Agent) · „erinner…“ → proaktive Nachricht
  * nach 5 s · „fehler“ → 500 internal · „lang“ → langer Text · sonst abwechselnd Markdown/Liste/Code/Link/Text.
  *
@@ -23,11 +24,12 @@
  *   GET  /__mock/health                      → { ok: true }
  *   POST /__mock/reset                       → alles zurück auf den Startzustand (Tokens, Verlauf, Rate-Limits)
  *   POST /__mock/push { text, email? }       → proaktive Assistenten-Nachricht für einen Nutzer (Standard: Demo-Nutzer)
- * Zusatzfeld `mockTranscript` bei /audio und /transcribe überschreibt das Transkript (leer = 422 empty_transcript).
+ *   GET  /__mock/reports                     → gemeldete Antworten (POST /messages/:id/report)
+ * Zusatzfeld `mockTranscript` bei /audio und /transcribe überschreibt das Transkript (leer: /audio → 422 empty_transcript,
+ * /transcribe → 200 { text: "" }).
  *
  * Als Modul nutzbar: `import { startMockServer } from './mock-server.ts'` (siehe tools/__tests__).
  */
-/// <reference types="node" />
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -35,6 +37,8 @@ import { pathToFileURL } from 'node:url';
 
 const PREFIX = '/api/app/v1';
 const MAX_BODY_BYTES = 40 * 1024 * 1024;
+/** JSON-Anfragen wie beim Server höchstens 256 KB (sonst 413 bad_request). */
+const MAX_JSON_BYTES = 256 * 1024;
 const ALLOWED_MIME = ['audio/mp4', 'audio/mpeg', 'audio/wav', 'audio/webm', 'audio/ogg'];
 const EXT_BY_MIME: Record<string, string> = {
   'audio/mp4': 'm4a',
@@ -47,7 +51,7 @@ const EXT_BY_MIME: Record<string, string> = {
 // ───────────────────────────── Typen (Spiegel von src/api/types.ts) ─────────────────────────────
 
 type ErrorCode =
-  | 'unauthorized' | 'invalid_credentials' | 'rate_limited' | 'app_disabled' | 'speech_not_configured'
+  | 'unauthorized' | 'invalid_credentials' | 'rate_limited' | 'app_disabled' | 'speech_not_configured' | 'speech_failed'
   | 'audio_too_large' | 'audio_unsupported' | 'empty_transcript' | 'in_progress' | 'not_found' | 'bad_request' | 'internal';
 
 type Features = { speechToText: boolean; textToSpeech: boolean; maxAudioSeconds: number; maxAudioBytes: number };
@@ -74,6 +78,7 @@ type StoredMessage = {
   confirmationIds: string[];
   clientId?: string;
 };
+type ReportRecord = { messageId: string; userId: string; reason: string; text: string; createdAt: string };
 type AudioRecord = { id: string; data: Buffer; mime: string; durationMs: number; kind: 'voice' | 'recording'; transcript: string };
 type Conversation = {
   messages: StoredMessage[];
@@ -281,6 +286,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
   let confirmations = new Map<string, ConfirmationRecord>();
   let audios = new Map<string, AudioRecord & { userId: string }>();
   let failures = new Map<string, { count: number; blockedUntil: number }>();
+  let reports: ReportRecord[] = [];
   let variedCursor = 0;
   const timers = new Set<NodeJS.Timeout>();
 
@@ -343,7 +349,8 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
       role: m.role,
       text: m.text,
       createdAt: iso(m.createdAt),
-      agent: m.agent,
+      clientId: m.role === 'user' ? (m.clientId ?? null) : null,
+      agent: m.role === 'user' ? null : m.agent,
       sources: m.sources,
       audio: audio ? { id: audio.id, durationMs: audio.durationMs, kind: audio.kind, transcript: audio.transcript } : null,
       confirmations: m.confirmationIds
@@ -409,7 +416,8 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
         action: restart ? 'den Server neu gestartet' : 'die Daten gelöscht',
       };
       confirmations.set(id, record);
-      return [reply('Das ist eine heikle Aktion. Bitte bestätige sie kurz:', { confirmationIds: [id] })];
+      // Wie der Server: Der Text der Antwort ist die Zusammenfassung der Bestätigung (die App zeigt dann nur die Karte).
+      return [reply(record.text, { confirmationIds: [id] })];
     }
 
     if (bodyLower.includes('quelle') || bodyLower.includes('vpn')) {
@@ -464,6 +472,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
 
   async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
     const buf = await readBody(req);
+    if (buf.length > MAX_JSON_BYTES) throw new HttpError(413, 'Die Anfrage ist zu groß.', 'bad_request');
     if (buf.length === 0) throw new HttpError(400, 'Die Anfrage ist ungültig.', 'bad_request');
     try {
       const parsed = JSON.parse(buf.toString('utf8'));
@@ -606,6 +615,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
       reset();
       return sendJson(res, 200, { ok: true });
     }
+    if (path === '/__mock/reports' && method === 'GET') return sendJson(res, 200, reports);
     if (path === '/__mock/push' && method === 'POST') {
       const body = await readJson(req);
       const email = typeof body.email === 'string' ? body.email.toLowerCase() : users[0].email;
@@ -694,7 +704,10 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
       let list = conv.messages;
       let hasMore = false;
       if (after !== null) {
-        list = list.filter((m) => m.id > after).slice(0, limit);
+        // hasMore in Blätterrichtung: Es gibt noch neuere Nachrichten als diese Seite.
+        list = list.filter((m) => m.id > after && (before === null || m.id < before));
+        hasMore = list.length > limit;
+        list = list.slice(0, limit);
       } else {
         if (before !== null) list = list.filter((m) => m.id < before);
         hasMore = list.length > limit;
@@ -763,8 +776,8 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
       validateAudioFile(form);
       const transcript = transcriptFrom(form);
       await sleep(Math.min(o.delayMs, 600));
-      if (transcript.trim() === '') throw new HttpError(422, 'Ich konnte in der Aufnahme nichts verstehen.', 'empty_transcript');
-      return sendJson(res, 200, { text: transcript });
+      // Wie der Server: Ein Diktat ohne erkannten Text ist kein Fehler.
+      return sendJson(res, 200, { text: transcript.trim() });
     }
 
     let m = /^\/audio\/([^/]+)$/.exec(rest);
@@ -790,20 +803,36 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
       return serveBytes(req, res, data, 'audio/mpeg', { 'cache-control': 'private, max-age=86400' });
     }
 
+    m = /^\/messages\/([^/]+)\/report$/.exec(rest);
+    if (m && method === 'POST') {
+      const body = (req.headers['content-type'] ?? '').includes('json') ? await readJson(req) : {};
+      const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+      if (reason.length > 1000) throw new HttpError(400, 'Der Grund ist zu lang.', 'bad_request');
+      const message = /^\d+$/.test(m[1]) ? conv.messages.find((x) => x.id === Number(m![1])) : undefined;
+      if (!message || message.role !== 'assistant') throw new HttpError(404, 'Diese Antwort gibt es nicht.', 'not_found');
+      reports = reports.filter((r) => !(r.messageId === m![1] && r.userId === user.id));
+      reports.push({ messageId: m[1], userId: user.id, reason, text: message.text, createdAt: iso(Date.now()) });
+      res.writeHead(204);
+      return res.end();
+    }
+
     m = /^\/confirmations\/([^/]+)$/.exec(rest);
     if (m && method === 'POST') {
       const body = await readJson(req);
       const decision = body.decision;
       if (decision !== 'approve' && decision !== 'deny') throw new HttpError(400, 'Das Feld „decision“ muss „approve“ oder „deny“ sein.', 'bad_request');
+      if (!/^[0-9a-f-]{36}$/i.test(m[1])) throw new HttpError(404, 'Diese Anfrage gibt es nicht (mehr).', 'not_found');
       const record = confirmations.get(m[1]);
       const owned = record && conv.messages.some((x) => x.confirmationIds.includes(record.id));
-      if (!record || !owned) throw new HttpError(404, 'Die Bestätigung wurde nicht gefunden.', 'not_found');
       await sleep(Math.min(o.delayMs, 600));
+      // Wie der Server: unbekannte oder fremde Anfrage → 200 mit Hinweis, nichts entschieden.
+      if (!record || !owned) return sendJson(res, 200, { notice: 'Diese Anfrage gibt es nicht (mehr).', settled: null, replies: [] });
       if (record.status !== 'pending') {
-        return sendJson(res, 200, { notice: 'Diese Bestätigung wurde schon beantwortet.', settled: null, replies: [] });
+        const approved = record.status === 'approved';
+        return sendJson(res, 200, { notice: approved ? 'Das wurde schon bestätigt.' : 'Das wurde schon abgebrochen.', settled: approved ? 'approved' : 'denied', replies: [] });
       }
       if (record.expiresAt <= Date.now()) {
-        return sendJson(res, 200, { notice: 'Die Bestätigung ist abgelaufen.', settled: 'expired', replies: [] });
+        return sendJson(res, 200, { notice: 'Die Anfrage ist abgelaufen – bitte stoß die Aktion noch einmal an.', settled: 'expired', replies: [] });
       }
       record.status = decision === 'approve' ? 'approved' : 'denied';
       const current = agentBySlug(conv.agentSlug) ?? defaultAgent;
@@ -813,7 +842,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
           : 'Okay, ich habe nichts verändert. Die Aktion wurde abgebrochen.';
       const reply = addMessage(conv, { role: 'assistant', agent: decision === 'approve' ? { slug: current.slug, name: current.name } : null, text });
       return sendJson(res, 200, {
-        notice: decision === 'approve' ? 'Wird ausgeführt.' : 'Abgebrochen.',
+        notice: decision === 'approve' ? 'Bestätigt.' : 'Abgebrochen.',
         settled: decision === 'approve' ? 'approved' : 'denied',
         replies: [serializeMessage(reply)],
       });
@@ -828,6 +857,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
     confirmations = new Map();
     audios = new Map();
     failures = new Map();
+    reports = [];
     nextId = 950;
     variedCursor = 0;
     for (const t of timers) clearTimeout(t);
@@ -840,8 +870,9 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
     const isApi = url.pathname.startsWith('/api/app/');
     if (isApi) {
       res.setHeader('access-control-allow-origin', '*');
-      res.setHeader('access-control-allow-headers', 'authorization, content-type');
+      res.setHeader('access-control-allow-headers', 'authorization, content-type, range');
       res.setHeader('access-control-allow-methods', 'GET, POST, DELETE, OPTIONS');
+      res.setHeader('access-control-expose-headers', 'content-range, accept-ranges');
       res.setHeader('access-control-max-age', '600');
     }
     res.on('finish', () => log(req.method, url.pathname + url.search, res.statusCode, `${Date.now() - started}ms`));

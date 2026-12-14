@@ -19,17 +19,24 @@ Grundsätze
   abschließende `/` entfernen, ein versehentlich mitkopiertes `/api/app/v1` entfernen).
 - JSON (UTF-8), Zeitstempel als ISO-8601-Strings (UTC), IDs als Strings.
 - Authentifizierung: `Authorization: Bearer <token>` (außer `/info` und `/auth/login`). Keine Cookies.
-- CORS für `/api/app/*`: `Access-Control-Allow-Origin: *`, erlaubte Header `authorization, content-type`,
-  Methoden `GET, POST, DELETE, OPTIONS` (nötig für die Web-Variante der App in Tests; sicher, da kein Cookie-Auth).
+- CORS für `/api/app/*`: `Access-Control-Allow-Origin: *`, erlaubte Header `authorization, content-type, range`,
+  sichtbare Header (`Expose-Headers`) `content-range, accept-ranges`, Methoden `GET, POST, DELETE, OPTIONS`
+  (nötig für die Web-Variante der App in Tests; sicher, da kein Cookie-Auth).
+- Grenzen: JSON-Anfragen bis 256 KB (sonst 413 `bad_request`), Uploads bis `features.maxAudioBytes`.
 - Fehler: HTTP-Status + `{ "error": "<deutscher, anzeigbarer Text>", "code"?: "<maschinenlesbar>" }`.
   Feste `code`-Werte:
   - `unauthorized` (401) – Token fehlt/ungültig/abgelaufen → App meldet ab und zeigt Login.
   - `invalid_credentials` (401) – nur bei `/auth/login`.
   - `rate_limited` (429)
-  - `app_disabled` (403) – App-Zugang im Dashboard abgeschaltet.
+  - `app_disabled` (403) – App-Zugang im Dashboard abgeschaltet (alle Endpunkte außer `/info`, auch `/auth/login`).
   - `speech_not_configured` (409) – Spracherkennung bzw. Sprachausgabe nicht eingerichtet.
-  - `audio_too_large` (413), `audio_unsupported` (415)
-  - `not_found` (404), `bad_request` (400), `internal` (500)
+  - `speech_failed` (502) – Sprach-Endpunkt nicht erreichbar oder lehnt ab (Spracherkennung, Vorlesen). Nichts wurde
+    gespeichert; die App darf es gleich noch einmal versuchen.
+  - `audio_too_large` (413, Datei zu groß oder Aufnahme zu lang), `audio_unsupported` (415),
+    `empty_transcript` (422, nur `/audio`), `in_progress` (409)
+  - `not_found` (404), `bad_request` (400; 413 bei zu großer JSON-Anfrage), `internal` (500)
+- Ein Fehler **mit** `code` stammt immer vom AgentHelper-Server und ist endgültig (außer `in_progress`). 502/503/504
+  **ohne** `code` kommen von einem Proxy davor: Dann kann die Anfrage trotzdem angekommen sein.
 
 ## Endpunkte
 
@@ -47,10 +54,12 @@ Prüft in der App, ob die Base-URL ein AgentHelper-Server ist.
 Die App lehnt Server ab, deren `product` nicht `"AgentHelper"` ist oder deren `apiVersion` ≠ 1.
 
 ### `POST /auth/login`
-Request: `{ "username": "anna@firma.de", "password": "…", "deviceName": "iPhone von Anna", "platform": "ios" | "android" | "web" }`
+Request: `{ "username": "anna@firma.de", "password": "…", "deviceName"?: "iPhone von Anna", "platform"?: "ios" | "android" | "web" }`
+- `deviceName` und `platform` sind optional (nur für die Geräteliste im Dashboard); die App schickt beide.
 - `username` wird getrimmt und klein geschrieben und mit `users.email` verglichen. Jeder Nutzer mit Passwort
   (Rolle `user` oder `admin`) darf sich anmelden. Ratenbegrenzung wie beim Dashboard-Login.
 - Beim ersten Login legt der Server die Kanal-Identität `('app', <users.id>)` an.
+- Fehler: 401 `invalid_credentials`, 429 `rate_limited`, 403 `app_disabled`, 400 `bad_request`.
 
 Response 200:
 ```json
@@ -79,11 +88,12 @@ wie `/agent <name>`. Response: wie `GET /me`.
 
 ### `GET /messages?before=<id>&after=<id>&limit=<n>`
 Verlauf der App-Unterhaltung, **aufsteigend** nach `id` sortiert. `limit` Standard 50, max 200.
-`before`: ältere Seite (Pagination nach oben). `after`: nur neuere (Polling, z. B. Erinnerungen).
+`before`: ältere Seite (Pagination nach oben). `after`: nur neuere (Polling, z. B. Erinnerungen), die ältesten zuerst.
 ```json
 { "messages": [ Message, … ], "hasMore": true }
 ```
-`hasMore` bezieht sich auf ältere Nachrichten (nur sinnvoll ohne `after`).
+`hasMore` gilt in Blätterrichtung: ohne `after` gibt es **ältere** Nachrichten als diese Seite (weiter mit
+`before=<erste id>`), mit `after` gibt es weitere **neuere** (weiter mit `after=<letzte id>`).
 
 **Message**
 ```json
@@ -92,6 +102,7 @@ Verlauf der App-Unterhaltung, **aufsteigend** nach `id` sortiert. `limit` Standa
   "role": "user" | "assistant",
   "text": "Markdown-Text",
   "createdAt": "…",
+  "clientId": "<clientId der App>" | null,
   "agent": { "slug": "assistent", "name": "Assistent" } | null,
   "sources": [ { "title": "VPN-Anleitung", "uri": "https://wiki/…", "space": "IT" } ],
   "audio": { "id": "uuid", "durationMs": 5300, "kind": "voice" | "recording", "transcript": "…" } | null,
@@ -99,11 +110,16 @@ Verlauf der App-Unterhaltung, **aufsteigend** nach `id` sortiert. `limit` Standa
 }
 ```
 - `id` ist die `messages.id` (bigint) als String; Vergleich in der App numerisch (`BigInt`/`Number`).
+- `clientId`: bei Nutzernachrichten die `clientId` aus `POST /messages` bzw. `/audio` (die App ordnet darüber nach
+  einem Verbindungsabbruch ihre wartende Nachricht zu), bei Antworten `null`.
+- `agent`: Agent, der geantwortet hat. Bei Nutzernachrichten und Antworten ohne Agentenlauf `null`.
 - Bei Nutzernachrichten aus einer Audioaufnahme steht in `text` das Transkript bzw. die Notiz, `audio` ist gesetzt.
 - Antworten ohne Agentenlauf (Befehle wie `/agents`, Fehlermeldungen, Bestätigungs-Ergebnisse) speichert der Server
   ebenfalls in `messages` (mit `agent_id = null`), damit der Verlauf in der App vollständig ist. Diese Zeilen gehen
   **nicht** in den LLM-Verlauf ein (der filtert auf `agent_id`).
 - `confirmations`: noch offene Bestätigungen, die zu dieser Antwort gehören (Status `pending`, nicht abgelaufen).
+  Eine Antwort, die auf Bestätigung wartet, hat als `text` genau die Zusammenfassung aus `confirmations[].text`
+  (Markdown); die App zeigt dann nur die Karte und nicht denselben Text noch einmal.
 
 **ConfirmationRequest** (wie `@zorma/channel-sdk`)
 ```json
@@ -146,7 +162,8 @@ Leeres Transkript → 422 `{ "code": "empty_transcript", "error": "Ich konnte in
 
 ### `POST /transcribe` (multipart/form-data)
 Nur Spracherkennung (Diktat ins Eingabefeld), nichts wird gespeichert oder an einen Agenten geschickt.
-Felder: `file` (wie oben). Response `{ "text": "…" }`.
+Felder: `file` (wie oben). Response `{ "text": "…" }`. Nichts erkannt → 200 `{ "text": "" }` (kein Fehler; die App
+sagt der Person Bescheid). Sprach-Endpunkt gestört → 502 `speech_failed`.
 
 ### `GET /audio/:id`
 Liefert die gespeicherte Original-Aufnahme (nur eigene) mit passendem `content-type`. Unterstützt `Range`.
@@ -158,10 +175,20 @@ Sprachausgabe (TTS) einer **Assistenten**-Nachricht der eigenen Unterhaltung. De
 `Cache-Control: private, max-age=86400`. Lange Texte (> 4000 Zeichen) werden in Abschnitten synthetisiert und
 aneinandergehängt.
 
+### `POST /messages/:id/report`
+Antwort des Assistenten melden (anstößig, falsch …) – Pflicht für KI-Inhalte bei Google Play. Request
+`{ "reason"?: "…" }` (höchstens 1000 Zeichen). Response **204**. Nur Assistenten-Nachrichten der eigenen Unterhaltung,
+sonst 404 `not_found`. Eine zweite Meldung derselben Antwort ersetzt den Grund. Der Server speichert eine Kopie von
+Antwort und Frage (Tabelle `message_reports`); Admins sehen die Meldungen im Dashboard unter „Sprache & App“
+(`GET /api/v1/message-reports`, erledigen per `DELETE /api/v1/message-reports/:id`).
+
 ### `POST /confirmations/:id`
 Request `{ "decision": "approve" | "deny" }`. Server ruft `decideConfirmation` mit Kanal `app` auf.
 Response: `{ "notice": "…", "settled": "approved" | "denied" | "expired" | null, "replies": [ Message ] }`
 (die Antwort auf die Entscheidung wird wie oben gespeichert und zurückgegeben).
+- Schon entschieden → 200 mit dem ersten Ergebnis (`settled`) und `replies: []`.
+- Unbekannte oder fremde Anfrage → 200 `{ "notice": "Diese Anfrage gibt es nicht (mehr).", "settled": null, "replies": [] }`.
+- Keine UUID → 404 `not_found`; ungültige `decision` → 400 `bad_request`.
 
 ## Serverseitige Einstellungen (Dashboard, nicht in der App)
 
@@ -189,6 +216,11 @@ kommen ins Dashboard). Pro Nutzer Liste der App-Geräte (`GET /api/v1/users/:id/
 
 Login: `login-server-url`, `login-username`, `login-password`, `login-submit`, `login-error`.
 Chat: `chat-list`, `chat-input`, `chat-send`, `chat-mic`, `chat-record`, `chat-agent-button`,
-`message-<id>`, `message-speak-<id>`, `confirmation-approve-<id>`, `confirmation-deny-<id>`.
-Aufnahme: `recorder-start`, `recorder-pause`, `recorder-stop`, `recorder-send`, `recorder-cancel`, `recorder-note`.
+`message-<id>`, `message-speak-<id>`, `confirmation-approve-<id>`, `confirmation-deny-<id>`,
+`agent-option-<slug>`, `agent-option-default`.
+Nachricht (langes Drücken): `message-actions`, `message-action-copy`, `message-action-report`, `report-reason`,
+`report-submit`, `report-cancel`.
+KI-Hinweis (einmalig nach dem Login, erneut in den Einstellungen): `ai-notice`, `ai-notice-accept`, `settings-ai-notice`.
+Aufnahme: `recorder-start`, `recorder-pause`, `recorder-stop`, `recorder-send`, `recorder-cancel`, `recorder-note` (Notiz erst nach dem
+Stoppen, zusammen mit dem Vorhören).
 Einstellungen: `settings-button`, `settings-logout`, `settings-autoplay`.

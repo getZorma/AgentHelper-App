@@ -10,6 +10,10 @@ import { create } from 'zustand';
 
 import { type ApiClient, createApiClient, login, normalizeBaseUrl } from '@/api/client';
 import type { Platform as ApiPlatform, User } from '@/api/types';
+import { clearAudioCache } from '@/features/audio';
+import { useChatStore } from '@/features/chat/store';
+
+import { resetMe } from './me';
 
 const SESSION_KEY = 'agenthelper.session';
 const LAST_LOGIN_KEY = 'agenthelper.lastLogin';
@@ -130,14 +134,13 @@ export function deviceLabel(): string {
 
 // --- Aufräumen beim Abmelden ----------------------------------------------------------------------------------------
 
-async function resetChat(): Promise<void> {
-  try {
-    // Dynamisch, damit Sitzung und Chat-Store sich nicht gegenseitig beim Laden brauchen.
-    const chat = await import('@/features/chat/store');
-    chat.useChatStore.getState().reset();
-  } catch {
-    // Chat noch nicht geladen – nichts zu leeren.
-  }
+/**
+ * Nichts von der vorigen Person behalten: Chat-Verlauf im Speicher und Audiodateien (Aufnahmen, Vorlesen) auf dem Gerät.
+ * Das Profil (`state/me.ts`) leert sich selbst, sobald sich das Token ändert.
+ */
+function resetChat(): void {
+  useChatStore.getState().reset();
+  clearAudioCache();
 }
 
 // --- Store ----------------------------------------------------------------------------------------------------------
@@ -171,7 +174,7 @@ export const useSession = create<SessionState>()((set, get) => ({
     const url = normalizeBaseUrl(baseUrl);
     const name = username.trim();
     const res = await login(url, { username: name, password, deviceName: deviceLabel(), platform: apiPlatform() });
-    await resetChat();
+    resetChat();
     try {
       await writeSession({ baseUrl: url, token: res.token, user: res.user, expiresAt: res.expiresAt });
     } catch {
@@ -185,7 +188,8 @@ export const useSession = create<SessionState>()((set, get) => ({
     const { baseUrl, token } = get();
     // Erst lokal abmelden (sofortige Reaktion), dann die Sitzung auf dem Server widerrufen.
     set({ status: 'signedOut', baseUrl: null, user: null, token: null, signedOutReason: null });
-    await Promise.all([deleteSession(), resetChat()]);
+    resetChat();
+    await deleteSession();
     if (baseUrl && token) {
       try {
         await createApiClient({ baseUrl, token }).logout();
@@ -200,6 +204,12 @@ export const useSession = create<SessionState>()((set, get) => ({
   },
 }));
 
+// Profil gehört zur Sitzung: bei Ab- oder Ummeldung verwerfen. (Hier statt in me.ts: me.ts darf beim Laden nichts von
+// der Sitzung brauchen, weil sich Sitzung, Audio und Profil gegenseitig importieren.)
+useSession.subscribe((state, prev) => {
+  if (state.token !== prev.token) resetMe();
+});
+
 /** Der Server hat das Token abgelehnt: lokal abmelden, ohne `/auth/logout` aufzurufen. */
 function handleUnauthorized(token: string) {
   const state = useSession.getState();
@@ -207,7 +217,7 @@ function handleUnauthorized(token: string) {
   if (state.status !== 'signedIn' || state.token !== token) return;
   useSession.setState({ status: 'signedOut', baseUrl: null, user: null, token: null, signedOutReason: 'expired' });
   void deleteSession();
-  void resetChat();
+  resetChat();
 }
 
 let cached: { baseUrl: string; token: string; client: ApiClient } | null = null;

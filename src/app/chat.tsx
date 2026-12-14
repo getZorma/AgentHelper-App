@@ -20,9 +20,12 @@ import { AgentSheet } from '@/features/chat/components/AgentSheet';
 import { ChatHeader } from '@/features/chat/components/ChatHeader';
 import { Composer } from '@/features/chat/components/Composer';
 import { EmptyState } from '@/features/chat/components/EmptyState';
+import { MessageActions } from '@/features/chat/components/MessageActions';
 import { MessageBubble } from '@/features/chat/components/MessageBubble';
 import { DateSeparator, ListHeader, NoticeRow, PendingBubble } from '@/features/chat/components/RowViews';
 import { TypingIndicator } from '@/features/chat/components/TypingIndicator';
+import type { Message } from '@/api/types';
+import { AiNotice, useAiNoticeNeeded } from '@/features/chat/components/AiNotice';
 import { buildRows, type Row } from '@/features/chat/rows';
 import { useChatStore } from '@/features/chat/store';
 import { chatStrings as s } from '@/features/chat/strings';
@@ -55,6 +58,8 @@ export default function ChatScreen() {
   const inputRef = useRef<TextInputInstance>(null);
   const [agentSheet, setAgentSheet] = useState(false);
   const [showJump, setShowJump] = useState(false);
+  const [actionsFor, setActionsFor] = useState<Message | null>(null);
+  const aiNotice = useAiNoticeNeeded();
 
   useEffect(() => {
     if (!me) void refresh();
@@ -110,7 +115,9 @@ export default function ChatScreen() {
             <PendingBubble item={item.item} continued={item.continued} onResend={onResend} onDiscard={onDiscard} />
           );
         case 'message':
-          return <MessageBubble message={item.message} agentLabel={item.agentLabel} continued={item.continued} />;
+          return (
+            <MessageBubble message={item.message} agentLabel={item.agentLabel} continued={item.continued} onActions={setActionsFor} />
+          );
       }
     },
     [onResend, onDiscard],
@@ -208,6 +215,8 @@ export default function ChatScreen() {
         <Composer onSend={onSend} disabled={!!me && !hasAgent} bottomInset={insets.bottom} inputRef={inputRef} />
       </KeyboardStickyView>
       <AgentSheet visible={agentSheet} onClose={() => setAgentSheet(false)} />
+      <MessageActions key={actionsFor?.id ?? 'none'} message={actionsFor} onClose={() => setActionsFor(null)} />
+      <AiNotice visible={aiNotice.needed} onAccept={aiNotice.accept} />
     </Screen>
   );
 }
