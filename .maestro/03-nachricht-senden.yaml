@@ -1,0 +1,27 @@
+appId: com.zorma.agenthelper
+name: Nachricht senden, Antwort und Quellen sehen
+tags: [smoke, chat]
+env:
+  SERVER_URL: http://10.0.2.2:8794
+  USERNAME: demo@zorma.test
+  PASSWORD: demo-passwort
+---
+- runFlow: subflows/login-and-open-chat.yaml
+- tapOn:
+    id: chat-input
+- inputText: Hallo, wer bist du?
+- tapOn:
+    id: chat-send
+- extendedWaitUntil:
+    visible: ".*Ich bin.*Assistent.*"
+    timeout: 30000
+- takeScreenshot: antwort
+- tapOn:
+    id: chat-input
+- inputText: Wie komme ich ins VPN?
+- tapOn:
+    id: chat-send
+- extendedWaitUntil:
+    visible: "VPN-Anleitung"
+    timeout: 30000
+- takeScreenshot: quellen

@@ -1,0 +1,5 @@
+{
+  "CFBundleDisplayName": "AgentHelper",
+  "NSMicrophoneUsageDescription": "AgentHelper only uses the microphone when you start a voice message, dictation or audio recording. The recording is sent to your company's server.",
+  "NSLocalNetworkUsageDescription": "AgentHelper connects to your company's AgentHelper server. If it runs on your local network, the app needs access to it."
+}

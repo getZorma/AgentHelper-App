@@ -1,0 +1,32 @@
+appId: com.zorma.agenthelper
+name: Lange Aufnahme starten, stoppen, abbrechen
+tags: [audio]
+env:
+  SERVER_URL: http://10.0.2.2:8794
+  USERNAME: demo@zorma.test
+  PASSWORD: demo-passwort
+---
+- runFlow: subflows/login-and-open-chat.yaml
+- tapOn:
+    id: chat-record
+- extendedWaitUntil:
+    visible:
+      id: recorder-start
+    timeout: 15000
+- tapOn:
+    id: recorder-start
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: aufnahme-laeuft
+- tapOn:
+    id: recorder-stop
+- extendedWaitUntil:
+    visible:
+      id: recorder-send
+    timeout: 10000
+- tapOn:
+    id: recorder-cancel
+- extendedWaitUntil:
+    visible:
+      id: chat-input
+    timeout: 10000

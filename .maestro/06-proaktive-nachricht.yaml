@@ -1,0 +1,18 @@
+appId: com.zorma.agenthelper
+name: Proaktive Nachricht kommt per Polling an
+tags: [chat, polling]
+env:
+  SERVER_URL: http://10.0.2.2:8794
+  USERNAME: demo@zorma.test
+  PASSWORD: demo-passwort
+---
+- runFlow: subflows/login-and-open-chat.yaml
+- tapOn:
+    id: chat-input
+- inputText: Bitte erinnere mich gleich
+- tapOn:
+    id: chat-send
+- extendedWaitUntil:
+    visible: ".*Erinnerung:.*"
+    timeout: 60000
+- takeScreenshot: erinnerung

@@ -10,6 +10,7 @@
     "expo": "~58.1.3",
     "expo-application": "~58.1.2",
     "expo-audio": "~58.0.12",
+    "expo-build-properties": "~58.0.12",
     "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
     "expo-device": "~58.0.5",
@@ -27,6 +28,7 @@
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
     "expo-web-browser": "~58.1.0",
+    "marked": "^18.4.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
@@ -40,9 +42,12 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@testing-library/react-native": "^14.1.1",
     "@types/jest": "^30.0.0",
     "@types/react": "~19.3.0",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~58.0.4",
     "jest": "^30.5.2",
     "jest-expo": "^58.0.16",
     "typescript": "~6.0.3"
@@ -55,10 +60,70 @@
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "test": "jest",
-    "mock-server": "node tools/mock-server.ts"
+    "mock-server": "node tools/mock-server.ts",
+    "e2e:web": "node scripts/e2e/build-web.mjs && playwright test",
+    "e2e:web:fast": "E2E_SKIP_BUILD=1 playwright test"
   },
   "private": true,
   "jest": {
-    "preset": "jest-expo"
+    "projects": [
+      {
+        "displayName": "app",
+        "preset": "jest-expo",
+        "setupFilesAfterEnv": [
+          "<rootDir>/jest.setup.ts"
+        ],
+        "testMatch": [
+          "<rootDir>/src/**/__tests__/**/*.test.ts?(x)"
+        ],
+        "moduleNameMapper": {
+          "^@/assets/(.*)$": "<rootDir>/assets/$1",
+          "^@/(.*)$": "<rootDir>/src/$1",
+          "^marked$": "<rootDir>/node_modules/marked/lib/marked.umd.js"
+        },
+        "testPathIgnorePatterns": [
+          "/node_modules/",
+          "\\.integration\\.test\\."
+        ]
+      },
+      {
+        "displayName": "tools",
+        "testEnvironment": "node",
+        "testMatch": [
+          "<rootDir>/tools/__tests__/**/*.test.ts"
+        ],
+        "transform": {
+          "\\.[jt]sx?$": [
+            "babel-jest",
+            {
+              "presets": [
+                "babel-preset-expo"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "displayName": "integration",
+        "testEnvironment": "node",
+        "testMatch": [
+          "<rootDir>/src/**/__tests__/**/*.integration.test.ts"
+        ],
+        "moduleNameMapper": {
+          "^react-native$": "<rootDir>/tools/__tests__/helpers/react-native-stub.ts",
+          "^@/(.*)$": "<rootDir>/src/$1"
+        },
+        "transform": {
+          "\\.[jt]sx?$": [
+            "babel-jest",
+            {
+              "presets": [
+                "babel-preset-expo"
+              ]
+            }
+          ]
+        }
+      }
+    ]
   }
 }

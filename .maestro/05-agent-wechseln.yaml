@@ -1,0 +1,27 @@
+appId: com.zorma.agenthelper
+name: Agent wechseln
+tags: [chat, agents]
+env:
+  SERVER_URL: http://10.0.2.2:8794
+  USERNAME: demo@zorma.test
+  PASSWORD: demo-passwort
+---
+- runFlow: subflows/login-and-open-chat.yaml
+- tapOn:
+    id: chat-agent-button
+- assertVisible: "Mit wem möchtest du sprechen?"
+- tapOn: "IT-Support"
+- extendedWaitUntil:
+    visible:
+      text: "IT-Support"
+      id: chat-agent-button
+    timeout: 15000
+- tapOn:
+    id: chat-input
+- inputText: Hallo zusammen
+- tapOn:
+    id: chat-send
+- extendedWaitUntil:
+    visible: ".*Ich bin.*IT-Support.*"
+    timeout: 30000
+- takeScreenshot: agent-it-support

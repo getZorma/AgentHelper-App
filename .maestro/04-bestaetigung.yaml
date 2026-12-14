@@ -1,0 +1,44 @@
+appId: com.zorma.agenthelper
+name: Bestätigung annehmen und ablehnen
+tags: [chat, confirmation]
+env:
+  SERVER_URL: http://10.0.2.2:8794
+  USERNAME: demo@zorma.test
+  PASSWORD: demo-passwort
+---
+- runFlow: subflows/login-and-open-chat.yaml
+# Annehmen
+- tapOn:
+    id: chat-input
+- inputText: Bitte lösche das Archiv
+- tapOn:
+    id: chat-send
+- extendedWaitUntil:
+    visible:
+      id: "confirmation-approve-.*"
+    timeout: 30000
+- takeScreenshot: bestaetigung-offen
+- tapOn:
+    id: "confirmation-approve-.*"
+- extendedWaitUntil:
+    notVisible:
+      id: "confirmation-approve-.*"
+    timeout: 20000
+- assertVisible: ".*die Daten gelöscht.*"
+# Ablehnen
+- tapOn:
+    id: chat-input
+- inputText: Bitte neustart des Servers
+- tapOn:
+    id: chat-send
+- extendedWaitUntil:
+    visible:
+      id: "confirmation-deny-.*"
+    timeout: 30000
+- tapOn:
+    id: "confirmation-deny-.*"
+- extendedWaitUntil:
+    notVisible:
+      id: "confirmation-deny-.*"
+    timeout: 20000
+- takeScreenshot: bestaetigung-abgelehnt

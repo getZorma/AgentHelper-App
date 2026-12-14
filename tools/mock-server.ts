@@ -1,0 +1,930 @@
+/**
+ * Mock der AgentHelper App-API v1 (docs/api-contract.md) – alles in-memory, keine Abhängigkeiten.
+ *
+ *   node tools/mock-server.ts            (oder: npm run mock-server)    → http://localhost:8787
+ *
+ * Nutzer:   demo@zorma.test / demo-passwort   (weitere: MOCK_USERS="mail:passwort:Anzeigename,mail2:pw2")
+ * Umgebung (alle optional):
+ *   PORT=8787                Port
+ *   MOCK_DELAY_MS=800        künstliche Verzögerung für POST /messages, /audio, /transcribe, /confirmations
+ *   MOCK_PUSH_SECONDS=0      > 0: alle n Sekunden eine proaktive Assistenten-Nachricht (für das Polling); 0 = aus
+ *   MOCK_SPEECH=1            0 = Spracherkennung + Sprachausgabe aus (409 speech_not_configured, features = false)
+ *   MOCK_APP_DISABLED=0      1 = App-Zugang abgeschaltet (/info appEnabled=false, alles andere 403 app_disabled)
+ *   MOCK_SEED=60             Anzahl älterer Demo-Nachrichten beim Start (Pagination)
+ *   MOCK_RATE_LIMIT_SECONDS=60  Sperrdauer nach 5 Fehlversuchen beim Login (pro Benutzername)
+ *   MOCK_MAX_AUDIO_BYTES / MOCK_MAX_AUDIO_SECONDS  Grenzen laut /info (Standard 26214400 / 3600)
+ *   MOCK_TRANSCRIPT="Das ist eine Testaufnahme."   Transkript für /audio und /transcribe
+ *
+ * Auslöser im Chat: „quelle“/„vpn“ → Antwort mit Quellen · „lösch“/„neustart“ → Bestätigungsanfrage ·
+ * „/agents“, „/agent <name>“, „IT-Support, …“ → Agentenbefehle (Antwort ohne Agent) · „erinner…“ → proaktive Nachricht
+ * nach 5 s · „fehler“ → 500 internal · „lang“ → langer Text · sonst abwechselnd Markdown/Liste/Code/Link/Text.
+ *
+ * Test-Hilfen (ohne Anmeldung, nur Mock):
+ *   GET  /__mock/health                      → { ok: true }
+ *   POST /__mock/reset                       → alles zurück auf den Startzustand (Tokens, Verlauf, Rate-Limits)
+ *   POST /__mock/push { text, email? }       → proaktive Assistenten-Nachricht für einen Nutzer (Standard: Demo-Nutzer)
+ * Zusatzfeld `mockTranscript` bei /audio und /transcribe überschreibt das Transkript (leer = 422 empty_transcript).
+ *
+ * Als Modul nutzbar: `import { startMockServer } from './mock-server.ts'` (siehe tools/__tests__).
+ */
+/// <reference types="node" />
+import { createServer } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+
+const PREFIX = '/api/app/v1';
+const MAX_BODY_BYTES = 40 * 1024 * 1024;
+const ALLOWED_MIME = ['audio/mp4', 'audio/mpeg', 'audio/wav', 'audio/webm', 'audio/ogg'];
+const EXT_BY_MIME: Record<string, string> = {
+  'audio/mp4': 'm4a',
+  'audio/mpeg': 'mp3',
+  'audio/wav': 'wav',
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+};
+
+// ───────────────────────────── Typen (Spiegel von src/api/types.ts) ─────────────────────────────
+
+type ErrorCode =
+  | 'unauthorized' | 'invalid_credentials' | 'rate_limited' | 'app_disabled' | 'speech_not_configured'
+  | 'audio_too_large' | 'audio_unsupported' | 'empty_transcript' | 'in_progress' | 'not_found' | 'bad_request' | 'internal';
+
+type Features = { speechToText: boolean; textToSpeech: boolean; maxAudioSeconds: number; maxAudioBytes: number };
+type UserRecord = { id: string; email: string; password: string; displayName: string };
+type AgentRecord = { slug: string; name: string; description: string; personal: boolean };
+type SourceRef = { title: string; uri: string | null; space: string };
+type ConfirmationRecord = {
+  id: string;
+  text: string;
+  approveLabel: string;
+  denyLabel: string;
+  expiresAt: number;
+  status: 'pending' | 'approved' | 'denied';
+  action: string;
+};
+type StoredMessage = {
+  id: number;
+  role: 'user' | 'assistant';
+  text: string;
+  createdAt: number;
+  agent: { slug: string; name: string } | null;
+  sources: SourceRef[];
+  audioId: string | null;
+  confirmationIds: string[];
+  clientId?: string;
+};
+type AudioRecord = { id: string; data: Buffer; mime: string; durationMs: number; kind: 'voice' | 'recording'; transcript: string };
+type Conversation = {
+  messages: StoredMessage[];
+  agentSlug: string | null;
+  results: Map<string, { at: number; result: unknown }>;
+  inFlight: Set<string>;
+  tts: Map<number, Buffer>;
+};
+
+export type MockOptions = {
+  port?: number;
+  host?: string;
+  delayMs?: number;
+  pushSeconds?: number;
+  speech?: boolean;
+  appDisabled?: boolean;
+  seed?: number;
+  rateLimitSeconds?: number;
+  maxAudioBytes?: number;
+  maxAudioSeconds?: number;
+  transcript?: string;
+  reminderMs?: number;
+  users?: string;
+  log?: boolean;
+};
+
+export type MockServer = {
+  server: Server;
+  port: number;
+  url: string;
+  reset(): void;
+  close(): Promise<void>;
+};
+
+// ───────────────────────────── Hilfen ─────────────────────────────
+
+/** Minimaler Teil von FormData (die globalen Typen kollidieren mit React Native). */
+type Form = { get(name: string): string | File | null };
+
+class HttpError extends Error {
+  status: number;
+  code?: ErrorCode;
+  headers?: Record<string, string>;
+  constructor(status: number, message: string, code?: ErrorCode, headers?: Record<string, string>) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.headers = headers;
+  }
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const iso = (ms: number) => new Date(ms).toISOString();
+
+function envNumber(value: string | undefined, fallback: number): number {
+  if (value === undefined || value === '') return fallback;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function optionsFromEnv(env: NodeJS.ProcessEnv): MockOptions {
+  return {
+    port: envNumber(env.PORT, 8787),
+    delayMs: envNumber(env.MOCK_DELAY_MS, 800),
+    pushSeconds: envNumber(env.MOCK_PUSH_SECONDS, 0),
+    speech: env.MOCK_SPEECH !== '0',
+    appDisabled: env.MOCK_APP_DISABLED === '1',
+    seed: envNumber(env.MOCK_SEED, 60),
+    rateLimitSeconds: envNumber(env.MOCK_RATE_LIMIT_SECONDS, 60),
+    maxAudioBytes: envNumber(env.MOCK_MAX_AUDIO_BYTES, 26214400),
+    maxAudioSeconds: envNumber(env.MOCK_MAX_AUDIO_SECONDS, 3600),
+    transcript: env.MOCK_TRANSCRIPT,
+    users: env.MOCK_USERS,
+    log: true,
+  };
+}
+
+// ───────────────────────────── MP3 (stille MPEG-1-Layer-III-Frames) ─────────────────────────────
+
+/**
+ * Erzeugt gültigen MP3-Stream: MPEG-1 Layer III, 64 kbit/s, 44,1 kHz, Mono, ohne CRC.
+ * Jeder Frame = 4 Byte Header + 32 Byte Side-Info (Mono) + Nutzdaten, alles 0 → digitale Stille.
+ * Framelänge = 144 · 64000 / 44100 ≈ 208,98 Byte (Padding-Bit wird passend gesetzt), 1152 Samples ≈ 26,12 ms.
+ */
+export function buildSilentMp3(durationMs: number): Buffer {
+  const frameCount = Math.max(1, Math.round((durationMs * 44100) / 1000 / 1152));
+  const exact = (144 * 64000) / 44100;
+  const parts: Buffer[] = [];
+  let carry = 0;
+  for (let i = 0; i < frameCount; i += 1) {
+    carry += exact - Math.floor(exact);
+    let padding = 0;
+    if (carry >= 1) {
+      carry -= 1;
+      padding = 1;
+    }
+    const frame = Buffer.alloc(Math.floor(exact) + padding);
+    // 11 Bit Sync, MPEG-1 (11), Layer III (01), kein CRC (1)  → FF FB
+    frame[0] = 0xff;
+    frame[1] = 0xfb;
+    // Bitrate-Index 5 (64 kbit/s), Samplerate 00 (44,1 kHz), Padding, privat 0
+    frame[2] = (5 << 4) | (0 << 2) | (padding << 1);
+    // Kanalmodus 11 (Mono), Rest 0
+    frame[3] = 0xc0;
+    parts.push(frame);
+  }
+  return Buffer.concat(parts);
+}
+
+// ───────────────────────────── Antworttexte ─────────────────────────────
+
+const VPN_SOURCES: SourceRef[] = [
+  { title: 'VPN-Anleitung', uri: 'https://wiki.zorma.test/it/vpn', space: 'IT' },
+  { title: 'Netzwerk-Richtlinie', uri: null, space: 'IT' },
+];
+
+const VARIED_REPLIES: string[] = [
+  'Gerne! Hier ein kurzer Überblick:\n\n- **Erstens:** Prüfe, ob du im Firmennetz bist.\n- **Zweitens:** Starte die App neu.\n- *Drittens:* Melde dich, falls es weiter hakt.\n\nSoll ich etwas davon genauer erklären?',
+  'So gehst du vor:\n\n1. Öffne die **Einstellungen**.\n2. Wähle „Netzwerk“.\n3. Tippe auf *Verbindung testen*.\n\nWenn alles grün ist, bist du fertig.',
+  'Das lässt sich mit einem kleinen Skript lösen:\n\n```bash\nip addr show | grep inet\nping -c 3 intranet.zorma.test\n```\n\nMit `ping` siehst du, ob der Server erreichbar ist.',
+  'Dazu gibt es eine Seite im Wiki: [Handbuch für neue Mitarbeitende](https://wiki.zorma.test/handbuch).\n\nSchau dort unter „Erste Schritte“ nach.',
+  'Alles klar, das habe ich verstanden. Ich kümmere mich darum und gebe dir Bescheid, sobald es etwas Neues gibt.',
+  '## Zusammenfassung\n\n> Kurz gesagt: Es sieht gut aus.\n\n| Bereich | Status |\n| --- | --- |\n| Netzwerk | ok |\n| Drucker | **gestört** |\n\nDie Details findest du oben in der Tabelle.',
+];
+
+const LONG_REPLY = Array.from(
+  { length: 8 },
+  (_, i) =>
+    `**Absatz ${i + 1}:** Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.`,
+).join('\n\n');
+
+const SEED_QUESTIONS = [
+  'Wie setze ich mein Passwort zurück?',
+  'Wo finde ich die Urlaubsanträge?',
+  'Der Drucker im 2. Stock druckt nicht.',
+  'Kannst du mir die Besprechung von gestern zusammenfassen?',
+  'Wie komme ich ins Gäste-WLAN?',
+  'Ich brauche eine neue Tastatur.',
+];
+
+const SEED_ANSWERS = [
+  'Das geht so:\n\n1. Öffne das **Self-Service-Portal**.\n2. Klicke auf „Passwort vergessen“.\n3. Folge den Schritten per E-Mail.',
+  'Die Urlaubsanträge findest du im [Personalportal](https://portal.zorma.test/urlaub). Dort kannst du auch den Resturlaub sehen.',
+  'Ich habe ein Ticket angelegt (`INC-4711`). Ein Techniker meldet sich heute noch.',
+  'Kurz zusammengefasst:\n\n- Das Budget wurde freigegeben.\n- Der Starttermin ist der **1. Juli**.\n- Offen: Auswahl des Dienstleisters.',
+  'Das Gäste-WLAN heißt `Zorma-Gast`. Das Passwort hängt am Empfang aus.',
+  'Bestellt! Die Tastatur kommt in 2–3 Werktagen. Du bekommst eine Info vom Empfang.',
+];
+
+// ───────────────────────────── Server ─────────────────────────────
+
+export async function startMockServer(options: MockOptions = {}): Promise<MockServer> {
+  const o: Required<Omit<MockOptions, 'transcript' | 'users' | 'host'>> & Pick<MockOptions, 'transcript' | 'users' | 'host'> = {
+    port: options.port ?? 0,
+    host: options.host,
+    delayMs: options.delayMs ?? 800,
+    pushSeconds: options.pushSeconds ?? 0,
+    speech: options.speech ?? true,
+    appDisabled: options.appDisabled ?? false,
+    seed: options.seed ?? 60,
+    rateLimitSeconds: options.rateLimitSeconds ?? 60,
+    maxAudioBytes: options.maxAudioBytes ?? 26214400,
+    maxAudioSeconds: options.maxAudioSeconds ?? 3600,
+    transcript: options.transcript,
+    reminderMs: options.reminderMs ?? 5000,
+    users: options.users,
+    log: options.log ?? false,
+  };
+  const transcriptText = o.transcript || 'Das ist eine Testaufnahme.';
+
+  const features: Features = {
+    speechToText: o.speech,
+    textToSpeech: o.speech,
+    maxAudioSeconds: o.maxAudioSeconds,
+    maxAudioBytes: o.maxAudioBytes,
+  };
+
+  const agents: AgentRecord[] = [
+    { slug: 'assistent', name: 'Assistent', description: 'Allgemeiner Assistent für alle Fragen im Arbeitsalltag.', personal: false },
+    { slug: 'it-support', name: 'IT-Support', description: 'Hilft bei Problemen mit Rechner, Netzwerk und Zugängen.', personal: false },
+  ];
+  const defaultAgent = agents[0];
+
+  const users: UserRecord[] = [
+    { id: 'b1c5e0a2-0d7a-4f43-9d0e-5f1f2a3c4d01', email: 'demo@zorma.test', password: 'demo-passwort', displayName: 'Demo Nutzer' },
+  ];
+  if (o.users) {
+    o.users.split(',').forEach((entry, index) => {
+      const [email, password, displayName] = entry.split(':').map((s) => s.trim());
+      if (!email || !password) return;
+      if (users.some((u) => u.email === email.toLowerCase())) return;
+      users.push({
+        id: `b1c5e0a2-0d7a-4f43-9d0e-5f1f2a3c4d${String(index + 2).padStart(2, '0')}`,
+        email: email.toLowerCase(),
+        password,
+        displayName: displayName || email.split('@')[0],
+      });
+    });
+  }
+
+  // veränderlicher Zustand
+  let nextId = 950;
+  let sessions = new Map<string, { user: UserRecord; expiresAt: number }>();
+  let conversations = new Map<string, Conversation>();
+  let confirmations = new Map<string, ConfirmationRecord>();
+  let audios = new Map<string, AudioRecord & { userId: string }>();
+  let failures = new Map<string, { count: number; blockedUntil: number }>();
+  let variedCursor = 0;
+  const timers = new Set<NodeJS.Timeout>();
+
+  const log = (...args: unknown[]) => {
+    if (o.log) console.log(new Date().toISOString().slice(11, 19), ...args);
+  };
+
+  const publicUser = (u: UserRecord) => ({ id: u.id, displayName: u.displayName, email: u.email });
+  const agentSummary = (a: AgentRecord) => ({ slug: a.slug, name: a.name, description: a.description });
+  const agentBySlug = (slug: string | null) => agents.find((a) => a.slug === slug) ?? null;
+
+  function conversationOf(user: UserRecord): Conversation {
+    let conv = conversations.get(user.id);
+    if (!conv) {
+      conv = { messages: [], agentSlug: null, results: new Map(), inFlight: new Set(), tts: new Map() };
+      conversations.set(user.id, conv);
+      seedConversation(conv);
+    }
+    return conv;
+  }
+
+  function addMessage(conv: Conversation, m: Omit<StoredMessage, 'id' | 'createdAt' | 'sources' | 'audioId' | 'confirmationIds'> & Partial<StoredMessage>): StoredMessage {
+    const stored: StoredMessage = {
+      id: nextId++,
+      createdAt: Date.now(),
+      sources: [],
+      audioId: null,
+      confirmationIds: [],
+      ...m,
+    };
+    conv.messages.push(stored);
+    return stored;
+  }
+
+  function seedConversation(conv: Conversation) {
+    const count = Math.max(0, o.seed);
+    const step = 47 * 60 * 1000;
+    const startAt = Date.now() - 2 * 24 * 3600 * 1000 - count * step;
+    for (let i = 0; i < count; i += 1) {
+      const isUser = i % 2 === 0;
+      const pair = Math.floor(i / 2);
+      const stored: StoredMessage = {
+        id: nextId++,
+        role: isUser ? 'user' : 'assistant',
+        text: isUser ? `${SEED_QUESTIONS[pair % SEED_QUESTIONS.length]} (${pair + 1})` : SEED_ANSWERS[pair % SEED_ANSWERS.length],
+        createdAt: startAt + i * step,
+        agent: isUser ? null : { slug: defaultAgent.slug, name: defaultAgent.name },
+        sources: [],
+        audioId: null,
+        confirmationIds: [],
+      };
+      conv.messages.push(stored);
+    }
+  }
+
+  function serializeMessage(m: StoredMessage) {
+    const audio = m.audioId ? audios.get(m.audioId) : undefined;
+    return {
+      id: String(m.id),
+      role: m.role,
+      text: m.text,
+      createdAt: iso(m.createdAt),
+      agent: m.agent,
+      sources: m.sources,
+      audio: audio ? { id: audio.id, durationMs: audio.durationMs, kind: audio.kind, transcript: audio.transcript } : null,
+      confirmations: m.confirmationIds
+        .map((id) => confirmations.get(id))
+        .filter((c): c is ConfirmationRecord => !!c && c.status === 'pending' && c.expiresAt > Date.now())
+        .map((c) => ({ id: c.id, text: c.text, approveLabel: c.approveLabel, denyLabel: c.denyLabel, expiresAt: iso(c.expiresAt) })),
+    };
+  }
+
+  // ── Antwortlogik ──
+
+  function respond(conv: Conversation, userText: string): StoredMessage[] {
+    const raw = userText.trim();
+    const lower = raw.toLowerCase();
+    const current = agentBySlug(conv.agentSlug) ?? defaultAgent;
+    const asAgent = (a: AgentRecord) => ({ slug: a.slug, name: a.name });
+
+    // Befehle: Antwort ohne Agent
+    if (lower === '/agents' || lower === '/agent') {
+      const list = agents.map((a) => `- **${a.name}** (\`${a.slug}\`) – ${a.description}`).join('\n');
+      return [addMessage(conv, { role: 'assistant', agent: null, text: `Diese Agenten kannst du nutzen:\n\n${list}\n\nWechseln mit \`/agent <name>\`. Aktuell: **${current.name}**.` })];
+    }
+    const switchMatch = /^\/agent\s+(.+)$/i.exec(raw);
+    if (switchMatch) {
+      const wanted = switchMatch[1].trim().toLowerCase();
+      if (wanted === 'standard' || wanted === 'reset') {
+        conv.agentSlug = null;
+        return [addMessage(conv, { role: 'assistant', agent: null, text: `Okay, ich nutze wieder den Standard-Agenten **${defaultAgent.name}**.` })];
+      }
+      const found = agents.find((a) => a.slug === wanted || a.name.toLowerCase() === wanted);
+      if (!found) {
+        return [addMessage(conv, { role: 'assistant', agent: null, text: `Einen Agenten „${switchMatch[1].trim()}“ kenne ich nicht. Mit \`/agents\` siehst du die Liste.` })];
+      }
+      conv.agentSlug = found.slug;
+      return [addMessage(conv, { role: 'assistant', agent: null, text: `Okay, ab jetzt antwortet **${found.name}**.` })];
+    }
+    // „IT-Support, …“ wechselt den Agenten und beantwortet den Rest
+    let body = raw;
+    let agent = current;
+    const prefix = agents.find((a) => lower.startsWith(`${a.name.toLowerCase()},`));
+    if (prefix) {
+      conv.agentSlug = prefix.slug;
+      agent = prefix;
+      body = raw.slice(prefix.name.length + 1).trim() || raw;
+    }
+    const bodyLower = body.toLowerCase();
+    const reply = (text: string, extra: Partial<StoredMessage> = {}) => addMessage(conv, { role: 'assistant', agent: asAgent(agent), text, ...extra });
+
+    if (bodyLower.includes('fehler')) throw new HttpError(500, 'Es ist ein interner Fehler aufgetreten.', 'internal');
+
+    if (bodyLower.includes('lösch') || bodyLower.includes('neustart')) {
+      const restart = bodyLower.includes('neustart');
+      const id = randomUUID();
+      const record: ConfirmationRecord = {
+        id,
+        text: restart
+          ? '**Server neu starten?**\n\nDer Server `app-01` wird neu gestartet. Das dauert etwa 2 Minuten.'
+          : '**Daten löschen?**\n\nDer Ordner `Projekte/Archiv` und 14 Dateien werden endgültig gelöscht.',
+        approveLabel: 'Ausführen',
+        denyLabel: 'Abbrechen',
+        expiresAt: Date.now() + 10 * 60 * 1000,
+        status: 'pending',
+        action: restart ? 'den Server neu gestartet' : 'die Daten gelöscht',
+      };
+      confirmations.set(id, record);
+      return [reply('Das ist eine heikle Aktion. Bitte bestätige sie kurz:', { confirmationIds: [id] })];
+    }
+
+    if (bodyLower.includes('quelle') || bodyLower.includes('vpn')) {
+      return [
+        reply(
+          'So richtest du das **VPN** ein:\n\n1. Lade den Client aus dem Software-Portal.\n2. Melde dich mit deiner Firmen-E-Mail an.\n3. Wähle den Standort „Zorma Zentrale“.\n\nBei Problemen hilft der IT-Support.',
+          { sources: VPN_SOURCES },
+        ),
+      ];
+    }
+
+    if (bodyLower.includes('erinner')) {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        addMessage(conv, { role: 'assistant', agent: asAgent(agent), text: '⏰ **Erinnerung:** Du wolltest dich an etwas erinnern lassen. Jetzt ist es so weit!' });
+      }, o.reminderMs);
+      timer.unref();
+      timers.add(timer);
+      return [reply('Alles klar, ich erinnere dich gleich noch einmal daran.')];
+    }
+
+    if (bodyLower.includes('lang')) return [reply(LONG_REPLY)];
+
+    if (/^(hallo|hi|hey|moin)\b/.test(bodyLower)) {
+      return [reply(`Hallo! 👋 Ich bin **${agent.name}**. Wie kann ich dir helfen?`)];
+    }
+
+    const text = VARIED_REPLIES[variedCursor % VARIED_REPLIES.length];
+    variedCursor += 1;
+    return [reply(text)];
+  }
+
+  // ── Anfrage-Plumbing ──
+
+  function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
+    const data = Buffer.from(JSON.stringify(body));
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': data.length, ...headers });
+    res.end(data);
+  }
+
+  async function readBody(req: IncomingMessage): Promise<Buffer> {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of req) {
+      const buf = chunk as Buffer;
+      size += buf.length;
+      if (size > MAX_BODY_BYTES) throw new HttpError(413, 'Die Datei ist zu groß.', 'audio_too_large');
+      chunks.push(buf);
+    }
+    return Buffer.concat(chunks);
+  }
+
+  async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+    const buf = await readBody(req);
+    if (buf.length === 0) throw new HttpError(400, 'Die Anfrage ist ungültig.', 'bad_request');
+    try {
+      const parsed = JSON.parse(buf.toString('utf8'));
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
+      return parsed as Record<string, unknown>;
+    } catch {
+      throw new HttpError(400, 'Die Anfrage ist ungültig (kein gültiges JSON).', 'bad_request');
+    }
+  }
+
+  async function readForm(req: IncomingMessage): Promise<Form> {
+    const type = req.headers['content-type'] ?? '';
+    if (!/^multipart\/form-data/i.test(type)) throw new HttpError(400, 'Erwartet wird multipart/form-data.', 'bad_request');
+    const buf = await readBody(req);
+    try {
+      return (await new Response(new Uint8Array(buf), { headers: { 'content-type': type } }).formData()) as unknown as Form;
+    } catch {
+      throw new HttpError(400, 'Die Anfrage ist ungültig (multipart).', 'bad_request');
+    }
+  }
+
+  function authenticate(req: IncomingMessage): { user: UserRecord; token: string } {
+    if (o.appDisabled) throw new HttpError(403, 'Der App-Zugang ist abgeschaltet.', 'app_disabled');
+    const header = req.headers.authorization ?? '';
+    const match = /^Bearer\s+(.+)$/i.exec(header);
+    const session = match ? sessions.get(match[1].trim()) : undefined;
+    if (!match || !session || session.expiresAt < Date.now()) {
+      throw new HttpError(401, 'Bitte melde dich neu an.', 'unauthorized');
+    }
+    session.expiresAt = Date.now() + 90 * 24 * 3600 * 1000;
+    return { user: session.user, token: match[1].trim() };
+  }
+
+  function meBody(user: UserRecord, conv: Conversation) {
+    const current = agentBySlug(conv.agentSlug) ?? defaultAgent;
+    return {
+      user: publicUser(user),
+      currentAgent: agentSummary(current),
+      agents: agents.map((a) => ({ ...agentSummary(a), personal: a.personal })),
+      features,
+    };
+  }
+
+  type SendResult = { clientId: string; userMessage: ReturnType<typeof serializeMessage>; replies: ReturnType<typeof serializeMessage>[] };
+
+  /** Idempotenz über clientId (10 Minuten) + künstliche Verzögerung. */
+  async function runOnce(conv: Conversation, clientId: string, work: () => Promise<SendResult>): Promise<SendResult> {
+    const cached = conv.results.get(clientId);
+    if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.result as SendResult;
+    if (conv.inFlight.has(clientId)) throw new HttpError(409, 'Diese Nachricht wird gerade noch verarbeitet.', 'in_progress');
+    conv.inFlight.add(clientId);
+    try {
+      const result = await work();
+      conv.results.set(clientId, { at: Date.now(), result });
+      return result;
+    } finally {
+      conv.inFlight.delete(clientId);
+    }
+  }
+
+  function requireString(body: Record<string, unknown>, key: string, max?: number): string {
+    const v = body[key];
+    if (typeof v !== 'string' || v.trim() === '') throw new HttpError(400, `Das Feld „${key}“ fehlt oder ist leer.`, 'bad_request');
+    if (max && v.length > max) throw new HttpError(400, `Das Feld „${key}“ ist zu lang.`, 'bad_request');
+    return v;
+  }
+
+  function parseId(value: string | null, name: string): number | null {
+    if (value === null || value === '') return null;
+    if (!/^\d+$/.test(value)) throw new HttpError(400, `Der Parameter „${name}“ ist ungültig.`, 'bad_request');
+    return Number(value);
+  }
+
+  function formatDuration(ms: number): string {
+    const total = Math.round(ms / 1000);
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  }
+
+  function validateAudioFile(form: Form): File {
+    const file = form.get('file');
+    if (!(file instanceof File)) throw new HttpError(400, 'Das Feld „file“ fehlt.', 'bad_request');
+    const mime = file.type.split(';')[0].trim().toLowerCase();
+    if (!ALLOWED_MIME.includes(mime)) throw new HttpError(415, 'Dieses Audioformat wird nicht unterstützt.', 'audio_unsupported');
+    if (file.size > o.maxAudioBytes) throw new HttpError(413, 'Die Aufnahme ist zu groß.', 'audio_too_large');
+    if (file.size === 0) throw new HttpError(400, 'Die Audiodatei ist leer.', 'bad_request');
+    return file;
+  }
+
+  function transcriptFrom(form: Form): string {
+    const override = form.get('mockTranscript');
+    return typeof override === 'string' ? override : transcriptText;
+  }
+
+  function requireSpeech() {
+    if (!o.speech) throw new HttpError(409, 'Die Spracherkennung ist auf dem Server nicht eingerichtet.', 'speech_not_configured');
+  }
+
+  function serveBytes(req: IncomingMessage, res: ServerResponse, data: Buffer, contentType: string, extra: Record<string, string> = {}) {
+    const range = req.headers.range;
+    const base = { 'content-type': contentType, 'accept-ranges': 'bytes', ...extra };
+    if (range) {
+      const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+      let start = 0;
+      let end = data.length - 1;
+      let valid = !!m;
+      if (m) {
+        if (m[1] === '' && m[2] !== '') {
+          start = Math.max(0, data.length - Number(m[2]));
+        } else if (m[1] !== '') {
+          start = Number(m[1]);
+          if (m[2] !== '') end = Math.min(Number(m[2]), data.length - 1);
+        } else {
+          valid = false;
+        }
+        if (start > end || start >= data.length) valid = false;
+      }
+      if (!valid) {
+        res.writeHead(416, { ...base, 'content-range': `bytes */${data.length}`, 'content-length': 0 });
+        res.end();
+        return;
+      }
+      const slice = data.subarray(start, end + 1);
+      res.writeHead(206, { ...base, 'content-range': `bytes ${start}-${end}/${data.length}`, 'content-length': slice.length });
+      res.end(req.method === 'HEAD' ? undefined : slice);
+      return;
+    }
+    res.writeHead(200, { ...base, 'content-length': data.length });
+    res.end(req.method === 'HEAD' ? undefined : data);
+  }
+
+  // ── Routen ──
+
+  async function route(req: IncomingMessage, res: ServerResponse, url: URL) {
+    const method = req.method ?? 'GET';
+    const path = url.pathname.replace(/\/+$/, '') || '/';
+
+    // Test-Hilfen
+    if (path === '/__mock/health') return sendJson(res, 200, { ok: true });
+    if (path === '/__mock/reset' && method === 'POST') {
+      reset();
+      return sendJson(res, 200, { ok: true });
+    }
+    if (path === '/__mock/push' && method === 'POST') {
+      const body = await readJson(req);
+      const email = typeof body.email === 'string' ? body.email.toLowerCase() : users[0].email;
+      const user = users.find((u) => u.email === email);
+      if (!user) throw new HttpError(404, 'Nutzer nicht gefunden.', 'not_found');
+      const conv = conversationOf(user);
+      const current = agentBySlug(conv.agentSlug) ?? defaultAgent;
+      const m = addMessage(conv, { role: 'assistant', agent: { slug: current.slug, name: current.name }, text: requireString(body, 'text') });
+      return sendJson(res, 200, serializeMessage(m));
+    }
+
+    if (!path.startsWith(PREFIX)) throw new HttpError(404, 'Nicht gefunden.', 'not_found');
+    const rest = path.slice(PREFIX.length) || '/';
+
+    if (rest === '/info' && method === 'GET') {
+      return sendJson(res, 200, { product: 'AgentHelper', apiVersion: 1, serverVersion: '1.4.0-mock', appEnabled: !o.appDisabled, features });
+    }
+
+    if (rest === '/auth/login' && method === 'POST') {
+      if (o.appDisabled) throw new HttpError(403, 'Der App-Zugang ist abgeschaltet.', 'app_disabled');
+      const body = await readJson(req);
+      const username = requireString(body, 'username').trim().toLowerCase();
+      const password = requireString(body, 'password');
+      const platform = body.platform;
+      if (platform !== undefined && platform !== 'ios' && platform !== 'android' && platform !== 'web') {
+        throw new HttpError(400, 'Die Plattform ist ungültig.', 'bad_request');
+      }
+      const fail = failures.get(username) ?? { count: 0, blockedUntil: 0 };
+      if (fail.blockedUntil > Date.now()) {
+        const wait = Math.ceil((fail.blockedUntil - Date.now()) / 1000);
+        throw new HttpError(429, 'Zu viele Versuche. Bitte warte einen Moment und versuche es erneut.', 'rate_limited', { 'retry-after': String(wait) });
+      }
+      const user = users.find((u) => u.email === username);
+      if (!user || user.password !== password) {
+        fail.count += 1;
+        if (fail.count >= 5) {
+          fail.blockedUntil = Date.now() + o.rateLimitSeconds * 1000;
+          fail.count = 0;
+        }
+        failures.set(username, fail);
+        throw new HttpError(401, 'Benutzername oder Passwort stimmt nicht.', 'invalid_credentials');
+      }
+      failures.delete(username);
+      const token = randomBytes(32).toString('base64url');
+      const expiresAt = Date.now() + 90 * 24 * 3600 * 1000;
+      sessions.set(token, { user, expiresAt });
+      return sendJson(res, 200, { token, expiresAt: iso(expiresAt), user: publicUser(user) });
+    }
+
+    // alles Weitere braucht Anmeldung
+    const { user, token } = authenticate(req);
+    const conv = conversationOf(user);
+
+    if (rest === '/auth/logout' && method === 'POST') {
+      sessions.delete(token);
+      res.writeHead(204);
+      return res.end();
+    }
+
+    if (rest === '/me' && method === 'GET') return sendJson(res, 200, meBody(user, conv));
+
+    if (rest === '/agent' && method === 'POST') {
+      const body = await readJson(req);
+      if (!('slug' in body) || (body.slug !== null && typeof body.slug !== 'string')) {
+        throw new HttpError(400, 'Das Feld „slug“ fehlt.', 'bad_request');
+      }
+      if (body.slug === null) {
+        conv.agentSlug = null;
+      } else {
+        const found = agentBySlug(body.slug);
+        if (!found) throw new HttpError(404, 'Diesen Agenten gibt es nicht.', 'not_found');
+        conv.agentSlug = found.slug;
+      }
+      return sendJson(res, 200, meBody(user, conv));
+    }
+
+    if (rest === '/messages' && method === 'GET') {
+      const before = parseId(url.searchParams.get('before'), 'before');
+      const after = parseId(url.searchParams.get('after'), 'after');
+      const limitParam = url.searchParams.get('limit');
+      let limit = 50;
+      if (limitParam !== null) {
+        if (!/^\d+$/.test(limitParam) || Number(limitParam) < 1) throw new HttpError(400, 'Der Parameter „limit“ ist ungültig.', 'bad_request');
+        limit = Math.min(Number(limitParam), 200);
+      }
+      let list = conv.messages;
+      let hasMore = false;
+      if (after !== null) {
+        list = list.filter((m) => m.id > after).slice(0, limit);
+      } else {
+        if (before !== null) list = list.filter((m) => m.id < before);
+        hasMore = list.length > limit;
+        list = list.slice(-limit);
+      }
+      return sendJson(res, 200, { messages: list.map((m) => serializeMessage(m)), hasMore });
+    }
+
+    if (rest === '/messages' && method === 'POST') {
+      const body = await readJson(req);
+      const text = requireString(body, 'text', 20000);
+      const clientId = requireString(body, 'clientId');
+      const result = await runOnce(conv, clientId, async () => {
+        await sleep(o.delayMs);
+        const userMessage = addMessage(conv, { role: 'user', agent: null, text, clientId });
+        const replies = respond(conv, text);
+        return { clientId, userMessage: serializeMessage(userMessage), replies: replies.map((m) => serializeMessage(m)) };
+      });
+      return sendJson(res, 200, result);
+    }
+
+    if (rest === '/audio' && method === 'POST') {
+      requireSpeech();
+      const form = await readForm(req);
+      const file = validateAudioFile(form);
+      const kind = form.get('kind');
+      if (kind !== 'voice' && kind !== 'recording') throw new HttpError(400, 'Das Feld „kind“ muss „voice“ oder „recording“ sein.', 'bad_request');
+      const clientId = form.get('clientId');
+      if (typeof clientId !== 'string' || clientId === '') throw new HttpError(400, 'Das Feld „clientId“ fehlt.', 'bad_request');
+      const durationRaw = form.get('durationMs');
+      if (typeof durationRaw !== 'string' || !/^\d+$/.test(durationRaw)) throw new HttpError(400, 'Das Feld „durationMs“ muss eine Ganzzahl sein.', 'bad_request');
+      const durationMs = Number(durationRaw);
+      if (durationMs > o.maxAudioSeconds * 1000) throw new HttpError(413, 'Die Aufnahme ist zu lang.', 'audio_too_large');
+      const noteRaw = form.get('note');
+      const note = kind === 'recording' && typeof noteRaw === 'string' && noteRaw.trim() ? noteRaw.trim() : undefined;
+      const transcript = transcriptFrom(form);
+      const data = Buffer.from(await file.arrayBuffer());
+      const mime = file.type.split(';')[0].trim().toLowerCase();
+
+      const result = await runOnce(conv, clientId, async () => {
+        await sleep(o.delayMs);
+        if (transcript.trim() === '') throw new HttpError(422, 'Ich konnte in der Aufnahme nichts verstehen.', 'empty_transcript');
+        const audio: AudioRecord & { userId: string } = { id: randomUUID(), data, mime, durationMs, kind, transcript, userId: user.id };
+        audios.set(audio.id, audio);
+        const userMessage = addMessage(conv, { role: 'user', agent: null, text: note ?? transcript, audioId: audio.id, clientId });
+        let replies: StoredMessage[];
+        if (kind === 'voice') {
+          replies = respond(conv, transcript);
+        } else {
+          const current = agentBySlug(conv.agentSlug) ?? defaultAgent;
+          const lines = [
+            `Ich habe die Aufnahme (${formatDuration(durationMs)}) verarbeitet.`,
+            note ? `Zu deiner Notiz „${note}“:` : 'Zusammenfassung:',
+            `\n- Inhalt laut Transkript: _${transcript}_\n- Aufgaben erkannt: **keine**\n- Offene Fragen: **keine**`,
+          ];
+          replies = [addMessage(conv, { role: 'assistant', agent: { slug: current.slug, name: current.name }, text: lines.join('\n') })];
+        }
+        return { clientId, userMessage: serializeMessage(userMessage), replies: replies.map((m) => serializeMessage(m)) };
+      });
+      return sendJson(res, 200, result);
+    }
+
+    if (rest === '/transcribe' && method === 'POST') {
+      requireSpeech();
+      const form = await readForm(req);
+      validateAudioFile(form);
+      const transcript = transcriptFrom(form);
+      await sleep(Math.min(o.delayMs, 600));
+      if (transcript.trim() === '') throw new HttpError(422, 'Ich konnte in der Aufnahme nichts verstehen.', 'empty_transcript');
+      return sendJson(res, 200, { text: transcript });
+    }
+
+    let m = /^\/audio\/([^/]+)$/.exec(rest);
+    if (m && (method === 'GET' || method === 'HEAD')) {
+      const audio = audios.get(decodeURIComponent(m[1]));
+      if (!audio || audio.userId !== user.id) throw new HttpError(404, 'Die Aufnahme wurde nicht gefunden.', 'not_found');
+      return serveBytes(req, res, audio.data, audio.mime);
+    }
+
+    m = /^\/messages\/([^/]+)\/speech$/.exec(rest);
+    if (m && (method === 'GET' || method === 'HEAD')) {
+      if (!o.speech) throw new HttpError(409, 'Die Sprachausgabe ist auf dem Server nicht eingerichtet.', 'speech_not_configured');
+      const id = Number(m[1]);
+      const message = /^\d+$/.test(m[1]) ? conv.messages.find((x) => x.id === id) : undefined;
+      if (!message || message.role !== 'assistant') throw new HttpError(404, 'Die Nachricht wurde nicht gefunden.', 'not_found');
+      let data = conv.tts.get(id);
+      if (!data) {
+        // ca. 1–6 s, grob proportional zur Textlänge
+        data = buildSilentMp3(Math.min(6000, Math.max(1000, message.text.length * 40)));
+        conv.tts.set(id, data);
+      }
+      await sleep(Math.min(o.delayMs, 400));
+      return serveBytes(req, res, data, 'audio/mpeg', { 'cache-control': 'private, max-age=86400' });
+    }
+
+    m = /^\/confirmations\/([^/]+)$/.exec(rest);
+    if (m && method === 'POST') {
+      const body = await readJson(req);
+      const decision = body.decision;
+      if (decision !== 'approve' && decision !== 'deny') throw new HttpError(400, 'Das Feld „decision“ muss „approve“ oder „deny“ sein.', 'bad_request');
+      const record = confirmations.get(m[1]);
+      const owned = record && conv.messages.some((x) => x.confirmationIds.includes(record.id));
+      if (!record || !owned) throw new HttpError(404, 'Die Bestätigung wurde nicht gefunden.', 'not_found');
+      await sleep(Math.min(o.delayMs, 600));
+      if (record.status !== 'pending') {
+        return sendJson(res, 200, { notice: 'Diese Bestätigung wurde schon beantwortet.', settled: null, replies: [] });
+      }
+      if (record.expiresAt <= Date.now()) {
+        return sendJson(res, 200, { notice: 'Die Bestätigung ist abgelaufen.', settled: 'expired', replies: [] });
+      }
+      record.status = decision === 'approve' ? 'approved' : 'denied';
+      const current = agentBySlug(conv.agentSlug) ?? defaultAgent;
+      const text =
+        decision === 'approve'
+          ? `Erledigt: Ich habe ${record.action}. ✅`
+          : 'Okay, ich habe nichts verändert. Die Aktion wurde abgebrochen.';
+      const reply = addMessage(conv, { role: 'assistant', agent: decision === 'approve' ? { slug: current.slug, name: current.name } : null, text });
+      return sendJson(res, 200, {
+        notice: decision === 'approve' ? 'Wird ausgeführt.' : 'Abgebrochen.',
+        settled: decision === 'approve' ? 'approved' : 'denied',
+        replies: [serializeMessage(reply)],
+      });
+    }
+
+    throw new HttpError(404, 'Nicht gefunden.', 'not_found');
+  }
+
+  function reset() {
+    sessions = new Map();
+    conversations = new Map();
+    confirmations = new Map();
+    audios = new Map();
+    failures = new Map();
+    nextId = 950;
+    variedCursor = 0;
+    for (const t of timers) clearTimeout(t);
+    timers.clear();
+  }
+
+  const server = createServer((req, res) => {
+    const started = Date.now();
+    const url = new URL(req.url ?? '/', 'http://mock.local');
+    const isApi = url.pathname.startsWith('/api/app/');
+    if (isApi) {
+      res.setHeader('access-control-allow-origin', '*');
+      res.setHeader('access-control-allow-headers', 'authorization, content-type');
+      res.setHeader('access-control-allow-methods', 'GET, POST, DELETE, OPTIONS');
+      res.setHeader('access-control-max-age', '600');
+    }
+    res.on('finish', () => log(req.method, url.pathname + url.search, res.statusCode, `${Date.now() - started}ms`));
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    route(req, res, url).catch((error: unknown) => {
+      if (res.headersSent) {
+        res.destroy();
+        return;
+      }
+      if (error instanceof HttpError) {
+        const body: { error: string; code?: ErrorCode } = { error: error.message };
+        if (error.code) body.code = error.code;
+        sendJson(res, error.status, body, error.headers);
+      } else {
+        console.error(error);
+        sendJson(res, 500, { error: 'Es ist ein interner Fehler aufgetreten.', code: 'internal' });
+      }
+    });
+  });
+
+  // Proaktive Nachrichten
+  let pushCounter = 0;
+  if (o.pushSeconds > 0) {
+    const interval = setInterval(() => {
+      pushCounter += 1;
+      for (const user of users) {
+        if (!conversations.has(user.id)) continue;
+        const conv = conversationOf(user);
+        const current = agentBySlug(conv.agentSlug) ?? defaultAgent;
+        addMessage(conv, { role: 'assistant', agent: { slug: current.slug, name: current.name }, text: `🔔 **Hinweis ${pushCounter}:** Das ist eine proaktive Nachricht des Mock-Servers.` });
+      }
+    }, o.pushSeconds * 1000);
+    interval.unref();
+    timers.add(interval);
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(o.port, o.host, () => resolve());
+  });
+  const address = server.address();
+  const port = typeof address === 'object' && address ? address.port : o.port;
+
+  return {
+    server,
+    port,
+    url: `http://localhost:${port}`,
+    reset,
+    close: () =>
+      new Promise<void>((resolve) => {
+        for (const t of timers) clearTimeout(t);
+        timers.clear();
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}
+
+// ───────────────────────────── Start als Skript ─────────────────────────────
+
+const isMain = !!process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+if (isMain) {
+  const options = optionsFromEnv(process.env);
+  startMockServer({ ...options, host: process.env.HOST }).then(
+    (mock) => {
+      console.log(`AgentHelper Mock-Server läuft auf ${mock.url}${PREFIX}`);
+      console.log('Anmeldung: demo@zorma.test / demo-passwort');
+      console.log(
+        `Verzögerung ${options.delayMs} ms · Sprache ${options.speech ? 'an' : 'aus'} · Push ${options.pushSeconds ? `alle ${options.pushSeconds} s` : 'aus'}${options.appDisabled ? ' · App-Zugang AUS' : ''}`,
+      );
+      const stop = () => {
+        mock.close().then(() => process.exit(0));
+      };
+      process.on('SIGINT', stop);
+      process.on('SIGTERM', stop);
+    },
+    (error) => {
+      console.error('Mock-Server konnte nicht starten:', error);
+      process.exit(1);
+    },
+  );
+}

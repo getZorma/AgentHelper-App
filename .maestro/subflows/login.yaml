@@ -1,0 +1,18 @@
+# Meldet über die Login-Maske an. Erwartet SERVER_URL, USERNAME, PASSWORD (per `maestro test -e …`).
+appId: com.zorma.agenthelper
+---
+- tapOn:
+    id: login-server-url
+- eraseText: 100
+- inputText: ${SERVER_URL}
+- tapOn:
+    id: login-username
+- eraseText: 100
+- inputText: ${USERNAME}
+- tapOn:
+    id: login-password
+- eraseText: 100
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: login-submit
