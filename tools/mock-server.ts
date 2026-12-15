@@ -210,6 +210,18 @@ const LONG_REPLY = Array.from(
     `**Absatz ${i + 1}:** Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.`,
 ).join('\n\n');
 
+const TABLE_REPLY = [
+  'Aktuell sind **9 Rechnungen offen** (alle festgeschrieben, keine Entwürfe):',
+  '',
+  '| Rechnung | Kunde | Betrag | Fällig am | Status |',
+  '| --- | --- | ---: | --- | --- |',
+  ...Array.from({ length: 9 }, (_, i) =>
+    `| RE-2026-${String(4 + i * 2).padStart(4, '0')} | ${['Digitalmedix Dienstleistungen GmbH', 'Muster & Söhne KG', 'Praxis Dr. Beispiel'][i % 3]} | ${(512.5 * (i + 1)).toLocaleString('de-DE', { minimumFractionDigits: 2 })} € | ${String(i + 3).padStart(2, '0')}.01.2027 | ${i % 4 === 0 ? 'überfällig' : 'offen'} |`,
+  ),
+  '',
+  'Summe offen: **23.062,50 €**. Soll ich Zahlungserinnerungen für die überfälligen vorbereiten?',
+].join('\n');
+
 const SEED_QUESTIONS = [
   'Wie setze ich mein Passwort zurück?',
   'Wo finde ich die Urlaubsanträge?',
@@ -440,6 +452,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
     }
 
     if (bodyLower.includes('lang')) return [reply(LONG_REPLY)];
+    if (bodyLower.includes('tabelle') || bodyLower.includes('rechnung')) return [reply(TABLE_REPLY)];
 
     if (/^(hallo|hi|hey|moin)\b/.test(bodyLower)) {
       return [reply(`Hallo! 👋 Ich bin **${agent.name}**. Wie kann ich dir helfen?`)];

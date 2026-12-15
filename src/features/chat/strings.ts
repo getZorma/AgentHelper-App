@@ -42,6 +42,7 @@ export const chatStrings = {
   reportFailed: 'Die Meldung hat nicht geklappt. Versuch es gleich noch einmal.',
   copyCode: 'Kopieren',
   codeCopied: 'Kopiert',
+  tableScrollHint: 'Zum Weiterlesen seitlich wischen',
   sources: 'Quellen',
   transcriptShow: 'Transkript anzeigen',
   transcriptHide: 'Transkript ausblenden',
