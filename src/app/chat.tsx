@@ -73,9 +73,21 @@ export default function ChatScreen() {
     [messages, pending, notices, typing, currentAgentName],
   );
 
-  const scrollToEnd = useCallback(() => {
-    requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
+  // Steht der Verlauf am Ende, bleibt er dort – auch wenn die letzte Antwort nach dem ersten Messen noch wächst
+  // (Tabellen, Markdown, Quellen). Sonst bliebe ihr Ende unter dem Eingabefeld.
+  // FlashLists eigenes Nachscrollen (autoscrollToBottomThreshold) endet einige Punkte zu früh, daher selbst.
+  const atEndRef = useRef(true);
+  const autoScrollUntil = useRef(0);
+
+  const stickToEnd = useCallback((animated: boolean) => {
+    atEndRef.current = true;
+    autoScrollUntil.current = Date.now() + 800;
+    listRef.current?.scrollToEnd({ animated });
   }, []);
+
+  const scrollToEnd = useCallback(() => {
+    requestAnimationFrame(() => stickToEnd(true));
+  }, [stickToEnd]);
 
   // Beim ersten Anzeigen ans Ende springen (lange letzte Antworten werden erst nach dem Messen ganz sichtbar).
   const onListLoad = useCallback(() => {
@@ -126,8 +138,15 @@ export default function ChatScreen() {
   const onScroll = useCallback((e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
     const fromBottom = contentSize.height - contentOffset.y - layoutMeasurement.height;
+    // während des eigenen Nachscrollens nicht als „vom Ende weggescrollt“ werten
+    if (fromBottom < 48) atEndRef.current = true;
+    else if (Date.now() > autoScrollUntil.current) atEndRef.current = false;
     setShowJump(fromBottom > Math.max(400, layoutMeasurement.height * 0.75));
   }, []);
+
+  const onContentSizeChange = useCallback(() => {
+    if (atEndRef.current) stickToEnd(true);
+  }, [stickToEnd]);
 
   const hasAgent = !!me?.currentAgent;
   const empty = sync.initial === 'idle' && rows.length === 0;
@@ -157,11 +176,7 @@ export default function ChatScreen() {
         renderItem={renderItem}
         keyExtractor={(r) => r.key}
         getItemType={(r) => (r.type === 'message' ? `message-${r.message.role}` : r.type)}
-        maintainVisibleContentPosition={{
-          autoscrollToBottomThreshold: 0.2,
-          startRenderingFromBottom: true,
-          animateAutoScrollToBottom: true,
-        }}
+        maintainVisibleContentPosition={{ startRenderingFromBottom: true }}
         onLoad={onListLoad}
         onStartReached={sync.loadOlder}
         onStartReachedThreshold={0.5}
@@ -174,6 +189,7 @@ export default function ChatScreen() {
         ListFooterComponent={<View style={styles.footer} />}
         renderScrollComponent={ChatScrollView}
         onScroll={onScroll}
+        onContentSizeChange={onContentSizeChange}
         scrollEventThrottle={100}
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
