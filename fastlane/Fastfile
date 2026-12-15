@@ -1,0 +1,322 @@
+# fastlane-Lanes für signierte Store-Builds von AgentHelper (ohne EAS).
+#
+#   bundle exec fastlane android build     # signiertes AAB (build/android/*.aab)
+#   bundle exec fastlane android release   # build + Upload zu Google Play (Track aus ANDROID_TRACK)
+#   bundle exec fastlane android metadata  # nur Store-Texte/Bilder aus fastlane/metadata/android
+#   bundle exec fastlane ios build         # signiertes IPA (build/ios/*.ipa)
+#   bundle exec fastlane ios release       # build + Upload zu TestFlight
+#   bundle exec fastlane ios metadata      # nur Store-Texte aus fastlane/metadata/<sprache>
+#
+# Die nativen Projekte entstehen bei jedem Build neu per `npx expo prebuild --clean` (CNG).
+# Version und Build-Nummer liest app.config.ts aus APP_VERSION und APP_BUILD_NUMBER.
+# Alle Zugangsdaten kommen aus Umgebungsvariablen (in der CI aus GitHub-Secrets), siehe docs/release.md.
+
+require "json"
+require "shellwords"
+
+opt_out_usage
+default_platform(:android)
+
+ROOT = File.expand_path("..", __dir__)
+APP_ID = "com.zorma.agenthelper"
+METADATA_DIR = File.join(ROOT, "fastlane", "metadata")
+SCREENSHOTS_DIR = File.join(ROOT, "fastlane", "screenshots")
+BUILD_DIR = File.join(ROOT, "build")
+DOCS_HINT = "Einrichtung: docs/release.md"
+
+# ---------------------------------------------------------------------------------------------
+# Hilfsfunktionen
+# ---------------------------------------------------------------------------------------------
+
+def env(name)
+  ENV[name].to_s.strip
+end
+
+def require_env!(*names)
+  missing = names.select { |name| env(name).empty? }
+  return if missing.empty?
+
+  UI.user_error!("Es fehlen Umgebungsvariablen: #{missing.join(', ')}. #{DOCS_HINT}")
+end
+
+def require_file!(var)
+  require_env!(var)
+  path = File.expand_path(env(var), ROOT)
+  UI.user_error!("#{var} zeigt auf keine Datei (#{path}). #{DOCS_HINT}") unless File.file?(path)
+  path
+end
+
+def truthy?(name)
+  %w[1 true yes ja].include?(env(name).downcase)
+end
+
+# Marketing-Version 'X.Y.Z' (Apple erlaubt höchstens drei Zahlen, Google ist freier – wir halten beide gleich).
+def app_version
+  require_env!("APP_VERSION")
+  version = env("APP_VERSION")
+  unless version.match?(/\A\d+\.\d+\.\d+\z/)
+    UI.user_error!("APP_VERSION '#{version}' ist ungültig – erwartet wird X.Y.Z (Tag v1.2.3 → 1.2.3).")
+  end
+  version
+end
+
+# Fortlaufende Build-Nummer (iOS CFBundleVersion, Android versionCode). Muss bei jedem Upload steigen.
+def build_number
+  require_env!("APP_BUILD_NUMBER")
+  number = env("APP_BUILD_NUMBER")
+  unless number.match?(/\A[1-9]\d*\z/) && number.to_i <= 2_100_000_000
+    UI.user_error!("APP_BUILD_NUMBER '#{number}' ist ungültig – erwartet wird eine ganze Zahl von 1 bis 2100000000.")
+  end
+  number.to_i
+end
+
+def prebuild(platform)
+  UI.message("Erzeuge natives #{platform}-Projekt (Version #{app_version}, Build #{build_number}) …")
+  Dir.chdir(ROOT) do
+    sh("npx", "expo", "prebuild", "--platform", platform, "--clean", "--no-install")
+  end
+end
+
+# Layout (fastlane-Standard): iOS-Texte in fastlane/metadata/<sprache>/ (deliver überspringt den Ordner
+# "android"), Android-Texte in fastlane/metadata/android/<sprache>/ (supply).
+# skip: Dateien, deren Wert aus Secrets kommt (z. B. Demo-Zugang für die App-Prüfung).
+def metadata_dir!(platform, skip: [])
+  dir = platform == "android" ? File.join(METADATA_DIR, "android") : METADATA_DIR
+  unless Dir.exist?(dir) && !Dir.empty?(dir)
+    UI.user_error!("Store-Metadaten sollen hochgeladen werden, aber #{dir} fehlt oder ist leer.")
+  end
+
+  # Platzhalter wie <DEMO-PASSWORT> dürfen nicht in den Store gelangen.
+  files = Dir.glob(File.join(dir, "**", "*.txt"))
+  files.reject! { |f| f.start_with?(File.join(METADATA_DIR, "android") + "/") } unless platform == "android"
+  files.reject! { |f| skip.include?(File.basename(f, ".txt")) }
+  placeholders = files.select { |f| File.read(f).match?(/<[^<>\n]{2,60}>/) }
+  unless placeholders.empty?
+    list = placeholders.map { |f| f.delete_prefix("#{ROOT}/") }.join(", ")
+    UI.user_error!("Store-Metadaten enthalten noch Platzhalter (<…>): #{list}")
+  end
+  dir
+end
+
+# ---------------------------------------------------------------------------------------------
+# Android
+# ---------------------------------------------------------------------------------------------
+
+platform :android do
+  def verify_android_version!
+    gradle_file = File.join(ROOT, "android", "app", "build.gradle")
+    content = File.read(gradle_file)
+    code = content[/versionCode\s+(\d+)/, 1].to_i
+    name = content[/versionName\s+["']([^"']+)["']/, 1]
+    return if code == build_number && name == app_version
+
+    UI.user_error!(
+      "Das erzeugte Android-Projekt hat versionName '#{name}' / versionCode #{code}, erwartet " \
+      "#{app_version} / #{build_number}. app.config.ts muss APP_VERSION und APP_BUILD_NUMBER übernehmen."
+    )
+  end
+
+  def play_json_key!
+    require_file!("PLAY_SERVICE_ACCOUNT_JSON_PATH")
+  end
+
+  desc "Signiertes Release-AAB bauen (Upload-Schlüssel aus ANDROID_KEYSTORE_*)"
+  lane :build do
+    keystore = require_file!("ANDROID_KEYSTORE_PATH")
+    require_env!("ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD")
+
+    prebuild("android")
+    verify_android_version!
+
+    # Signatur über die von Android Studio bekannten 'injected'-Properties: Das generierte
+    # build.gradle bleibt unverändert (CNG), die Signatur gilt für bundleRelease.
+    gradle(
+      project_dir: File.join(ROOT, "android"),
+      task: "bundle",
+      build_type: "Release",
+      print_command: false, # Kommando enthält Passwörter
+      flags: "--no-daemon --stacktrace",
+      properties: {
+        "android.injected.signing.store.file" => keystore,
+        "android.injected.signing.store.password" => env("ANDROID_KEYSTORE_PASSWORD"),
+        "android.injected.signing.key.alias" => env("ANDROID_KEY_ALIAS"),
+        "android.injected.signing.key.password" => env("ANDROID_KEY_PASSWORD")
+      }
+    )
+
+    aab = lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH]
+    UI.user_error!("Gradle hat kein AAB erzeugt.") unless aab && File.file?(aab)
+
+    # Prüfen, dass wirklich mit dem Upload-Schlüssel signiert wurde (nicht mit dem Debug-Schlüssel).
+    cert = sh("keytool", "-printcert", "-jarfile", aab, log: false)
+    UI.user_error!("Das AAB ist nicht signiert.") unless cert.include?("Owner:")
+    UI.user_error!("Das AAB ist mit dem Debug-Schlüssel signiert.") if cert.include?("CN=Android Debug")
+
+    FileUtils.mkdir_p(File.join(BUILD_DIR, "android"))
+    target = File.join(BUILD_DIR, "android", "AgentHelper-#{app_version}-#{build_number}.aab")
+    FileUtils.cp(aab, target)
+    lane_context[SharedValues::GRADLE_AAB_OUTPUT_PATH] = target
+    UI.success("Signiertes AAB: #{target}")
+    target
+  end
+
+  desc "AAB bauen und zu Google Play hochladen (ANDROID_TRACK, ANDROID_RELEASE_STATUS, UPLOAD_METADATA)"
+  lane :release do
+    json_key = play_json_key!
+    aab = build
+    track = env("ANDROID_TRACK").empty? ? "internal" : env("ANDROID_TRACK")
+    status = env("ANDROID_RELEASE_STATUS").empty? ? "draft" : env("ANDROID_RELEASE_STATUS")
+    with_metadata = truthy?("UPLOAD_METADATA")
+
+    UI.user_error!("Unbekannter Track '#{track}'.") unless %w[internal alpha beta production].include?(track)
+    UI.user_error!("Unbekannter Release-Status '#{status}'.") unless %w[draft completed].include?(status)
+
+    upload_to_play_store(
+      package_name: APP_ID,
+      json_key: json_key,
+      aab: aab,
+      track: track,
+      release_status: status,
+      version_name: "#{app_version} (#{build_number})", # Name des Releases in der Play Console
+      metadata_path: with_metadata ? metadata_dir!("android") : nil,
+      skip_upload_metadata: !with_metadata,
+      skip_upload_changelogs: !with_metadata,
+      skip_upload_images: !with_metadata,
+      skip_upload_screenshots: !with_metadata,
+      skip_upload_apk: true
+    )
+    UI.success("Version #{app_version} (#{build_number}) liegt im Track '#{track}' (Status: #{status}).")
+  end
+
+  desc "Nur Store-Eintrag (Texte, Bilder) aus fastlane/metadata/android hochladen"
+  lane :metadata do
+    upload_to_play_store(
+      package_name: APP_ID,
+      json_key: play_json_key!,
+      metadata_path: metadata_dir!("android"),
+      skip_upload_apk: true,
+      skip_upload_aab: true,
+      skip_upload_changelogs: true
+    )
+  end
+end
+
+# ---------------------------------------------------------------------------------------------
+# iOS
+# ---------------------------------------------------------------------------------------------
+
+platform :ios do
+  def asc_api_key!
+    key_path = require_file!("ASC_KEY_PATH")
+    require_env!("ASC_KEY_ID", "ASC_ISSUER_ID")
+    app_store_connect_api_key(
+      key_id: env("ASC_KEY_ID"),
+      issuer_id: env("ASC_ISSUER_ID"),
+      key_filepath: key_path,
+      in_house: false
+    )
+    key_path
+  end
+
+  def verify_ios_version!(plist)
+    short = get_info_plist_value(path: plist, key: "CFBundleShortVersionString").to_s
+    bundle = get_info_plist_value(path: plist, key: "CFBundleVersion").to_s
+    # Steht dort eine Build-Setting-Referenz wie $(MARKETING_VERSION), setzt Xcode den Wert erst beim Build.
+    return if short.start_with?("$(") || bundle.start_with?("$(")
+    return if short == app_version && bundle == build_number.to_s
+
+    UI.user_error!(
+      "Das erzeugte iOS-Projekt hat Version '#{short}' / Build '#{bundle}', erwartet " \
+      "#{app_version} / #{build_number}. app.config.ts muss APP_VERSION und APP_BUILD_NUMBER übernehmen."
+    )
+  end
+
+  desc "Signiertes IPA bauen (automatische Signatur über den App-Store-Connect-API-Key)"
+  lane :build do
+    key_path = asc_api_key!
+    require_env!("APPLE_TEAM_ID")
+    team = env("APPLE_TEAM_ID")
+
+    prebuild("ios")
+    cocoapods(podfile: File.join(ROOT, "ios", "Podfile"), use_bundle_exec: true)
+    workspace = Dir.glob(File.join(ROOT, "ios", "*.xcworkspace")).first
+    UI.user_error!("Kein Xcode-Workspace unter ios/ gefunden.") unless workspace
+    scheme = File.basename(workspace, ".xcworkspace")
+    verify_ios_version!(File.join(ROOT, "ios", scheme, "Info.plist"))
+
+    # Auf der CI: temporärer Schlüsselbund, damit Xcode dort Zertifikate ablegen kann (lokal ohne Wirkung).
+    setup_ci
+
+    # Automatische Signatur ohne gepflegte Zertifikate: Xcode holt bzw. erzeugt Zertifikat und Profile selbst
+    # ('cloud-managed' Distributionszertifikat), authentifiziert über den API-Key. Archiv und Export brauchen
+    # beide die Schlüssel-Argumente.
+    auth = [
+      "-allowProvisioningUpdates",
+      "-authenticationKeyPath #{key_path.shellescape}",
+      "-authenticationKeyID #{env('ASC_KEY_ID').shellescape}",
+      "-authenticationKeyIssuerID #{env('ASC_ISSUER_ID').shellescape}"
+    ].join(" ")
+    settings = [
+      "DEVELOPMENT_TEAM=#{team.shellescape}",
+      "CODE_SIGN_STYLE=Automatic"
+    ].join(" ")
+
+    output_dir = File.join(BUILD_DIR, "ios")
+    build_app(
+      workspace: workspace,
+      scheme: scheme,
+      configuration: "Release",
+      export_method: "app-store",
+      export_team_id: team,
+      xcargs: "#{auth} #{settings}",
+      export_xcargs: auth,
+      output_directory: output_dir,
+      output_name: "AgentHelper-#{app_version}-#{build_number}",
+      buildlog_path: File.join(output_dir, "logs"),
+      clean: true
+    )
+    lane_context[SharedValues::IPA_OUTPUT_PATH]
+  end
+
+  desc "IPA bauen und zu TestFlight hochladen"
+  lane :release do
+    ipa = build
+    upload_to_testflight(
+      ipa: ipa,
+      app_identifier: APP_ID,
+      skip_waiting_for_build_processing: true,
+      uses_non_exempt_encryption: false
+    )
+    metadata if truthy?("UPLOAD_METADATA")
+    UI.success("Version #{app_version} (#{build_number}) ist bei TestFlight hochgeladen (Verarbeitung dauert einige Minuten).")
+  end
+
+  desc "Nur Store-Eintrag aus fastlane/metadata/<sprache> (und ggf. fastlane/screenshots) hochladen"
+  lane :metadata do
+    # Demo-Zugang (und Hinweise mit Server-Adresse) für die App-Prüfung kommen aus Secrets, nicht aus dem (öffentlichen) Repo.
+    review = {
+      demo_user: env("APP_REVIEW_DEMO_USER"),
+      demo_password: env("APP_REVIEW_DEMO_PASSWORD"),
+      notes: env("APP_REVIEW_NOTES")
+    }.reject { |_, value| value.empty? }
+    metadata_path = metadata_dir!("ios", skip: review.keys.map(&:to_s))
+    has_screenshots = !Dir.glob(File.join(SCREENSHOTS_DIR, "**", "*.{png,jpg,jpeg}")).empty?
+    asc_api_key!
+    upload_to_app_store(
+      app_identifier: APP_ID,
+      app_version: app_version,
+      metadata_path: metadata_path,
+      app_review_information: review.empty? ? nil : review,
+      screenshots_path: SCREENSHOTS_DIR,
+      skip_screenshots: !has_screenshots, # leerer Ordner würde vorhandene Screenshots löschen
+      overwrite_screenshots: has_screenshots,
+      skip_binary_upload: true,
+      skip_app_version_update: false,
+      submit_for_review: false,
+      automatic_release: false,
+      force: true, # keine HTML-Vorschau / Rückfrage
+      run_precheck_before_submit: false,
+      precheck_include_in_app_purchases: false
+    )
+  end
+end

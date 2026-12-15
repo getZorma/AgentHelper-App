@@ -1,0 +1,327 @@
+# Signierte Store-Builds mit fastlane (ohne EAS): Android → Google Play, iOS → TestFlight.
+#
+# Auslöser
+#   - Tag vX.Y.Z (nur auf ausdrückliche Anweisung setzen!) → Version X.Y.Z, Plattformen aus der
+#     Repository-Variable RELEASE_PLATFORMS (Standard: both), Track aus ANDROID_TRACK (Standard: internal).
+#   - Manuell (Actions → Release → Run workflow) mit den Eingaben unten.
+#
+# Ohne Secrets bricht der Job "Vorbereitung" sofort mit einer Liste der fehlenden Secrets ab.
+# Einrichtung, Secrets und Ablauf: docs/release.md
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Plattform
+        type: choice
+        options: [both, android, ios]
+        default: both
+      android_track:
+        description: "Android: Track in Google Play"
+        type: choice
+        options: [internal, alpha, beta, production]
+        default: internal
+      android_release_status:
+        description: "Android: Release-Status (draft = in der Play Console von Hand freigeben; Pflicht, solange die App nie veröffentlicht wurde)"
+        type: choice
+        options: [draft, completed]
+        default: draft
+      android_upload:
+        description: "Android: zu Google Play hochladen (aus = nur signiertes AAB als Artefakt, z. B. für den ersten Upload von Hand)"
+        type: boolean
+        default: true
+      upload_metadata:
+        description: Store-Texte aus fastlane/metadata mit hochladen
+        type: boolean
+        default: false
+      version:
+        description: "Version X.Y.Z (leer = aus dem Tag bzw. package.json)"
+        type: string
+        required: false
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "26"
+  CI: "1"
+  EXPO_NO_TELEMETRY: "1"
+  LANG: en_US.UTF-8
+  LC_ALL: en_US.UTF-8
+  FASTLANE_OPT_OUT_USAGE: "YES"
+  FASTLANE_SKIP_UPDATE_CHECK: "1"
+  FASTLANE_HIDE_CHANGELOG: "1"
+  FASTLANE_HIDE_TIMESTAMP: "1"
+
+jobs:
+  prepare:
+    name: Vorbereitung (Version, Secrets)
+    runs-on: ubuntu-latest
+    # Secrets liegen in der Umgebung „release“ (Settings › Environments), nicht als Repository-Secrets
+    environment: release
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build_number: ${{ steps.version.outputs.build_number }}
+      android: ${{ steps.settings.outputs.android }}
+      ios: ${{ steps.settings.outputs.ios }}
+      android_track: ${{ steps.settings.outputs.android_track }}
+      android_release_status: ${{ steps.settings.outputs.android_release_status }}
+      android_upload: ${{ steps.settings.outputs.android_upload }}
+      upload_metadata: ${{ steps.settings.outputs.upload_metadata }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # Nur Stände aus main dürfen an die Store-Secrets: Ein Tag auf einem fremden Branch (mit geändertem Workflow)
+      # bricht hier ab. Den vollständigen Schutz geben eine Tag-Regel (nur Admins dürfen v*-Tags anlegen) und
+      # Pflicht-Prüfer an der Umgebung – siehe docs/release.md.
+      - name: Stand liegt auf main
+        run: |
+          git fetch --quiet origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Releases nur aus Ständen, die in main enthalten sind (${GITHUB_REF_NAME} ist es nicht)."
+            exit 1
+          fi
+
+      - name: Einstellungen
+        id: settings
+        env:
+          PLATFORM: ${{ inputs.platform || vars.RELEASE_PLATFORMS || 'both' }}
+          TRACK: ${{ inputs.android_track || vars.ANDROID_TRACK || 'internal' }}
+          STATUS: ${{ inputs.android_release_status || vars.ANDROID_RELEASE_STATUS || 'draft' }}
+          ANDROID_UPLOAD: ${{ github.event_name != 'workflow_dispatch' || inputs.android_upload }}
+          UPLOAD_METADATA: ${{ (github.event_name == 'workflow_dispatch' && inputs.upload_metadata) || (github.event_name != 'workflow_dispatch' && vars.UPLOAD_METADATA == 'true') }}
+        run: |
+          case "$PLATFORM" in
+            both) android=true; ios=true ;;
+            android) android=true; ios=false ;;
+            ios) android=false; ios=true ;;
+            *) echo "::error::Unbekannte Plattform '$PLATFORM' (android, ios oder both)."; exit 1 ;;
+          esac
+          case "$TRACK" in internal|alpha|beta|production) ;; *) echo "::error::Unbekannter Track '$TRACK'."; exit 1 ;; esac
+          case "$STATUS" in draft|completed) ;; *) echo "::error::Unbekannter Release-Status '$STATUS'."; exit 1 ;; esac
+          {
+            echo "android=$android"
+            echo "ios=$ios"
+            echo "android_track=$TRACK"
+            echo "android_release_status=$STATUS"
+            echo "android_upload=$ANDROID_UPLOAD"
+            echo "upload_metadata=$UPLOAD_METADATA"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - name: Version und Build-Nummer
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          BUILD_NUMBER_OFFSET: ${{ vars.BUILD_NUMBER_OFFSET }}
+        run: scripts/ci/release-version.sh
+
+      # Beide Plattformen in einem Schritt prüfen, damit alle fehlenden Secrets auf einmal gemeldet werden.
+      - name: Secrets prüfen
+        env:
+          ANDROID: ${{ steps.settings.outputs.android }}
+          IOS: ${{ steps.settings.outputs.ios }}
+          ANDROID_UPLOAD: ${{ steps.settings.outputs.android_upload }}
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          failed=0
+          if [ "$ANDROID" = "true" ]; then
+            names=(ANDROID_UPLOAD_KEYSTORE_BASE64 ANDROID_UPLOAD_KEYSTORE_PASSWORD ANDROID_UPLOAD_KEY_ALIAS ANDROID_UPLOAD_KEY_PASSWORD)
+            if [ "$ANDROID_UPLOAD" = "true" ]; then names+=(GOOGLE_PLAY_SERVICE_ACCOUNT_JSON); fi
+            scripts/ci/require-secrets.sh "Android" "${names[@]}" || failed=1
+          fi
+          if [ "$IOS" = "true" ]; then
+            scripts/ci/require-secrets.sh "iOS" \
+              APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_API_ISSUER_ID APP_STORE_CONNECT_API_KEY_P8 APPLE_TEAM_ID || failed=1
+          fi
+          exit "$failed"
+
+      - name: Zusammenfassung
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD: ${{ steps.version.outputs.build_number }}
+          ANDROID: ${{ steps.settings.outputs.android }}
+          IOS: ${{ steps.settings.outputs.ios }}
+          TRACK: ${{ steps.settings.outputs.android_track }}
+          STATUS: ${{ steps.settings.outputs.android_release_status }}
+          ANDROID_UPLOAD: ${{ steps.settings.outputs.android_upload }}
+          UPLOAD_METADATA: ${{ steps.settings.outputs.upload_metadata }}
+        run: |
+          {
+            echo "### Release ${VERSION} (Build ${BUILD})"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            if [ "$ANDROID" = "true" ]; then
+              if [ "$ANDROID_UPLOAD" = "true" ]; then
+                echo "| Android | Google Play, Track \`${TRACK}\`, Status \`${STATUS}\` |"
+              else
+                echo "| Android | nur signiertes AAB als Artefakt (kein Upload) |"
+              fi
+            fi
+            if [ "$IOS" = "true" ]; then echo "| iOS | TestFlight |"; fi
+            echo "| Store-Texte | $([ "$UPLOAD_METADATA" = "true" ] && echo ja || echo nein) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  checks:
+    name: Typecheck, Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test -- --ci
+
+  android:
+    name: Android → Google Play
+    needs: [prepare, checks]
+    if: needs.prepare.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    environment: release
+    timeout-minutes: 60
+    env:
+      APP_VERSION: ${{ needs.prepare.outputs.version }}
+      APP_BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+      ANDROID_TRACK: ${{ needs.prepare.outputs.android_track }}
+      ANDROID_RELEASE_STATUS: ${{ needs.prepare.outputs.android_release_status }}
+      UPLOAD_METADATA: ${{ needs.prepare.outputs.upload_metadata }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true # Ruby-Version aus .ruby-version
+      - run: npm ci
+
+      - name: Zugangsdaten als Dateien ablegen
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/upload-keystore.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/upload-keystore.jks" >> "$GITHUB_ENV"
+          if [ -n "$PLAY_JSON" ]; then
+            printf '%s' "$PLAY_JSON" > "$RUNNER_TEMP/play-service-account.json"
+            echo "PLAY_SERVICE_ACCOUNT_JSON_PATH=$RUNNER_TEMP/play-service-account.json" >> "$GITHUB_ENV"
+          fi
+
+      - name: fastlane android ${{ needs.prepare.outputs.android_upload == 'true' && 'release' || 'build' }}
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+          LANE: ${{ needs.prepare.outputs.android_upload == 'true' && 'release' || 'build' }}
+        run: bundle exec fastlane android "$LANE"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: agenthelper-android-${{ env.APP_VERSION }}-${{ env.APP_BUILD_NUMBER }}
+          path: build/android/*.aab
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Zugangsdaten löschen
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload-keystore.jks" "$RUNNER_TEMP/play-service-account.json"
+
+  ios:
+    name: iOS → TestFlight
+    needs: [prepare, checks]
+    if: needs.prepare.outputs.ios == 'true'
+    # Standard macos-26-intel (siehe ci.yml); Umschalten per Repository-Variable MACOS_RUNNER=macos-26.
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26-intel' }}
+    environment: release
+    timeout-minutes: 150
+    env:
+      # Expo SDK 58 braucht Xcode >= 26.4; Apple verlangt für Uploads Xcode 26 (iOS-26-SDK) oder neuer.
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      APP_VERSION: ${{ needs.prepare.outputs.version }}
+      APP_BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+      UPLOAD_METADATA: ${{ needs.prepare.outputs.upload_metadata }}
+      IOS_ALLOW_ARBITRARY_LOADS: ${{ vars.IOS_ALLOW_ARBITRARY_LOADS }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true # Ruby-Version aus .ruby-version
+      - run: xcodebuild -version
+      - run: npm ci
+      - uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: cocoapods-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: cocoapods-${{ runner.os }}-
+
+      - name: API-Key als Datei ablegen
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s\n' "$KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_${KEY_ID}.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey_${KEY_ID}.p8" >> "$GITHUB_ENV"
+
+      - name: fastlane ios release
+        env:
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # optional, nur für das Hochladen der Store-Texte (Demo-Zugang für die App-Prüfung)
+          APP_REVIEW_DEMO_USER: ${{ secrets.APP_REVIEW_DEMO_USER }}
+          APP_REVIEW_DEMO_PASSWORD: ${{ secrets.APP_REVIEW_DEMO_PASSWORD }}
+          APP_REVIEW_NOTES: ${{ secrets.APP_REVIEW_NOTES }}
+        run: bundle exec fastlane ios release
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: agenthelper-ios-${{ env.APP_VERSION }}-${{ env.APP_BUILD_NUMBER }}
+          # Keine Build-Logs: das Repo ist öffentlich, die Logs enthalten Kennungen des App-Store-Connect-Keys
+          path: build/ios/*.ipa
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Zugangsdaten löschen
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"

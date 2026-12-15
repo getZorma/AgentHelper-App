@@ -1,0 +1,158 @@
+# Prüft Pushes auf main und jeden Pull Request (Feature-Branches laufen über ihren PR – kein doppelter Lauf): Typen, Lint, Tests, JS-Bundles für alle Plattformen sowie
+# native Builds (Android-APK zum Testen auf Geräten, iOS-Simulator-Build ohne Signatur).
+# Signierte Store-Builds macht release.yml (siehe docs/release.md).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "26"
+  CI: "1"
+  EXPO_NO_TELEMETRY: "1"
+  # Build-Nummer für Test-Builds: steigt mit jedem Lauf, damit installierte Test-APKs aktualisiert werden können.
+  APP_BUILD_NUMBER: ${{ github.run_number }}
+
+jobs:
+  checks:
+    name: Typecheck, Lint, Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: |
+          if ls eslint.config.* .eslintrc* >/dev/null 2>&1; then
+            npm run lint
+          else
+            echo "::warning title=Lint übersprungen::Keine ESLint-Konfiguration gefunden (npx expo lint richtet sie ein)."
+          fi
+      - name: Tests
+        run: npm test -- --ci
+
+  bundle:
+    name: JS-Bundle (${{ matrix.platform }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [web, android, ios]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: expo export -p ${{ matrix.platform }}
+        run: npx expo export --platform ${{ matrix.platform }} --output-dir dist/${{ matrix.platform }}
+
+  android:
+    name: Android (APK)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          # Nur main schreibt den Cache, Branches lesen ihn (Standardverhalten, hier ausdrücklich).
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+      - run: npm ci
+      - name: Natives Projekt erzeugen (expo prebuild)
+        run: npx expo prebuild --platform android --no-install
+      - name: Gradle assembleRelease (Debug-Signatur)
+        working-directory: android
+        # Nur arm64 (Geräte) und x86_64 (Emulator) – spart Zeit; der Store-Build enthält alle ABIs.
+        run: ./gradlew assembleRelease --no-daemon --stacktrace -PreactNativeArchitectures=arm64-v8a,x86_64
+      - name: APK benennen
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/AgentHelper-${GITHUB_SHA::7}.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: agenthelper-android-apk
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  ios:
+    name: iOS (Simulator-Build)
+    # Standard macos-26-intel: die arm64-Runner (macos-26) waren im Dezember 2026 oft nicht verfügbar
+    # ("not acquired … capacity constraints"). Umschalten per Repository-Variable MACOS_RUNNER=macos-26.
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-26-intel' }}
+    timeout-minutes: 90
+    env:
+      # Expo SDK 58 braucht Xcode >= 26.4; feste Version für reproduzierbare Builds (siehe docs/release.md).
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: xcodebuild -version
+      - run: npm ci
+      - uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: cocoapods-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: cocoapods-${{ runner.os }}-
+      - name: Natives Projekt erzeugen (expo prebuild)
+        run: npx expo prebuild --platform ios --no-install
+      - name: pod install
+        working-directory: ios
+        run: pod install
+      - name: xcodebuild (Simulator, ohne Signatur)
+        run: |
+          set -o pipefail
+          workspaces=(ios/*.xcworkspace)
+          workspace="${workspaces[0]}"
+          scheme=$(basename "$workspace" .xcworkspace)
+          xcodebuild \
+            -workspace "$workspace" \
+            -scheme "$scheme" \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/ios-derived \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            build | xcbeautify --renderer github-actions
+      - name: Simulator-App packen
+        run: |
+          apps=(build/ios-derived/Build/Products/Release-iphonesimulator/*.app)
+          app="${apps[0]}"
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent "$app" "dist/AgentHelper-simulator-${GITHUB_SHA::7}.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: agenthelper-ios-simulator-app
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 7
