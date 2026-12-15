@@ -145,7 +145,7 @@ export default function ChatScreen() {
   }, []);
 
   const onContentSizeChange = useCallback(() => {
-    if (atEndRef.current) stickToEnd(true);
+    if (atEndRef.current) stickToEnd(false);
   }, [stickToEnd]);
 
   const hasAgent = !!me?.currentAgent;
