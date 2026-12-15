@@ -51,8 +51,12 @@ function palette(theme: Theme, tone: MarkdownTone): Palette {
   };
 }
 
-/** Öffnet Links: Webseiten im In-App-Browser, alles andere (mailto:, tel:) über das System. */
+/** Schemata, die ein Link in einer Antwort öffnen darf – alles andere (intent:, sms:, fremde App-Deeplinks …) bleibt Text. */
+const SAFE_LINK = /^(https?:\/\/|mailto:|tel:)/i;
+
+/** Öffnet Links: Webseiten im In-App-Browser, mailto:/tel: über das System, andere Schemata gar nicht. */
 export async function openLink(href: string) {
+  if (!SAFE_LINK.test(href.trim())) return;
   try {
     if (/^https?:\/\//i.test(href)) {
       if (Platform.OS === 'web') {

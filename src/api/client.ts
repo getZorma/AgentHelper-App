@@ -114,8 +114,13 @@ export function isInsecureRemoteUrl(baseUrl: string): boolean {
   const host = hostOf(baseUrl);
   if (!host) return false;
   if (host === 'localhost' || host === '[::1]' || host.endsWith('.localhost') || host.endsWith('.local')) return false;
-  if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) return false;
-  if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return false;
+  // Nur vollständige IPv4-Literale – „10.evil.com“ oder „127.0.0.1.attacker.net“ sind keine lokalen Adressen
+  const ip = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)?.slice(1).map(Number);
+  if (ip && ip.every((n) => n <= 255)) {
+    const [a, b] = ip as [number, number, number, number];
+    if (a === 127 || a === 10 || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)) return false;
+    return true;
+  }
   // Einfache Hostnamen ohne Punkt (z. B. „intranet“) sind nur im lokalen Netz auflösbar.
   if (!host.includes('.') && !host.startsWith('[')) return false;
   return true;

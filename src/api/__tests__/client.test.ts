@@ -58,6 +58,11 @@ describe('hostOf / isInsecureRemoteUrl', () => {
     expect(isInsecureRemoteUrl('http://172.32.0.1')).toBe(true);
     expect(isInsecureRemoteUrl('http://intranet')).toBe(false);
     expect(isInsecureRemoteUrl('http://8.8.8.8')).toBe(true);
+    // Domainnamen, die nur wie lokale Adressen anfangen, sind nicht lokal
+    expect(isInsecureRemoteUrl('http://10.evil.com')).toBe(true);
+    expect(isInsecureRemoteUrl('http://192.168.evil.example')).toBe(true);
+    expect(isInsecureRemoteUrl('http://127.0.0.1.attacker.net')).toBe(true);
+    expect(isInsecureRemoteUrl('http://999.1.1.1')).toBe(true);
   });
 });
 

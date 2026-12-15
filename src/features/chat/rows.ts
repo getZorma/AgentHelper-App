@@ -117,7 +117,9 @@ export function buildRows(o: {
     pushNotices(m.id);
   }
 
-  const pending = [...o.pending].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  // Wartende Einträge, deren Nachricht schon im Verlauf steht (z. B. ein Poll war schneller), nicht doppelt zeigen
+  const delivered = new Set(o.messages.flatMap((m) => (m.clientId ? [m.clientId] : [])));
+  const pending = [...o.pending].filter((p) => !delivered.has(p.clientId)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   for (const p of pending) {
     pushDate(p.createdAt);
     rows.push({ type: 'pending', key: `pending-${p.clientId}`, item: p, continued: lastRole === 'user' });

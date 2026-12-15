@@ -1,7 +1,9 @@
 import { render, screen } from '@testing-library/react-native';
 import React from 'react';
 
-import { lexMarkdown, Markdown } from '../markdown';
+import { Linking } from 'react-native';
+
+import { lexMarkdown, Markdown, openLink } from '../markdown';
 
 describe('lexMarkdown', () => {
   it('erkennt Listen, Code, Links, Tabellen und Zitate', () => {
@@ -45,5 +47,19 @@ describe('<Markdown />', () => {
   it('führt rohes HTML nicht aus, sondern zeigt es als Text (kein Absturz)', async () => {
     await render(<Markdown tone="assistant" text={'<script>alert(1)</script>\n\nDanach'} />);
     expect(screen.getByText('Danach')).toBeTruthy();
+  });
+});
+
+describe('openLink', () => {
+  it('öffnet nur http(s), mailto und tel – andere Schemata aus Antworten nicht', async () => {
+    const spy = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    for (const href of ['intent://scan#Intent;end', 'sms:+4912345', 'agenthelper://logout', 'javascript:alert(1)', 'file:///etc/passwd']) {
+      await openLink(href);
+    }
+    expect(spy).not.toHaveBeenCalled();
+    await openLink('mailto:it@firma.de');
+    await openLink('tel:+49123');
+    expect(spy.mock.calls.map((c: unknown[]) => c[0])).toEqual(['mailto:it@firma.de', 'tel:+49123']);
+    spy.mockRestore();
   });
 });

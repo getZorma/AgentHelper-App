@@ -76,17 +76,15 @@ describe('restore', () => {
     }
   });
 
-  it('verwirft eine abgelaufene Sitzung, löscht sie und merkt sich den Grund', async () => {
+  it('ignoriert ein lokal gespeichertes Ablaufdatum – der Server verlängert die Sitzung und meldet sonst 401', async () => {
     const { useSession, SecureStore } = load();
     await SecureStore.setItemAsync(
       'agenthelper.session',
       JSON.stringify({ baseUrl: 'https://x.de', token: 'abc', user: USER, expiresAt: new Date(Date.now() - 1000).toISOString() }),
     );
     await useSession.getState().restore();
-    expect(useSession.getState()).toMatchObject({ status: 'signedOut', signedOutReason: 'expired' });
-    expect(await SecureStore.getItemAsync('agenthelper.session')).toBeNull();
-    useSession.getState().clearSignedOutReason();
-    expect(useSession.getState().signedOutReason).toBeNull();
+    expect(useSession.getState()).toMatchObject({ status: 'signedIn', token: 'abc', signedOutReason: null });
+    expect(await SecureStore.getItemAsync('agenthelper.session')).not.toBeNull();
   });
 
   it('lädt nur einmal, auch bei parallelen Aufrufen', async () => {
@@ -202,5 +200,26 @@ describe('getApi / 401', () => {
 describe('deviceLabel', () => {
   it('nutzt den Gerätenamen', () => {
     expect(load().deviceLabel()).toBe('Test-Gerät');
+  });
+});
+
+describe('getApi', () => {
+  it('verwirft Antworten, die erst nach dem Abmelden eintreffen', async () => {
+    const { useSession, SecureStore, getApi } = load();
+    await SecureStore.setItemAsync('agenthelper.session', JSON.stringify({ baseUrl: 'https://x.de', token: 'abc', user: USER }));
+    await useSession.getState().restore();
+    let release!: () => void;
+    handler = () => ({ status: 200, body: { messages: [], hasMore: false } });
+    const gate = new Promise<void>((r) => (release = r));
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+      await gate;
+      return original(...args);
+    }) as typeof fetch;
+    const pending = getApi()!.listMessages();
+    const signingOut = useSession.getState().signOut(); // ruft selbst /auth/logout auf – erst nach dem Freigeben fertig
+    release();
+    await signingOut;
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

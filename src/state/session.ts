@@ -8,7 +8,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 
-import { type ApiClient, createApiClient, login, normalizeBaseUrl } from '@/api/client';
+import { ApiError, type ApiClient, createApiClient, login, normalizeBaseUrl } from '@/api/client';
 import type { Platform as ApiPlatform, User } from '@/api/types';
 import { clearAudioCache } from '@/features/audio';
 import { useChatStore } from '@/features/chat/store';
@@ -83,8 +83,8 @@ async function readSession(): Promise<StoredSession | null> {
 async function writeSession(session: StoredSession): Promise<void> {
   const raw = JSON.stringify(session);
   if (Platform.OS === 'web') webStorage.set(SESSION_KEY, raw);
-  // AFTER_FIRST_UNLOCK: auch lesbar, wenn die App bei gesperrtem Gerät weiterläuft (lange Aufnahme im Hintergrund).
-  else await SecureStore.setItemAsync(SESSION_KEY, raw, { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK });
+  // AFTER_FIRST_UNLOCK (nur dieses Gerät, nicht in Backups): auch lesbar, wenn die App bei gesperrtem Gerät weiterläuft (lange Aufnahme im Hintergrund).
+  else await SecureStore.setItemAsync(SESSION_KEY, raw, { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY });
 }
 
 async function deleteSession(): Promise<void> {
@@ -159,12 +159,11 @@ export const useSession = create<SessionState>()((set, get) => ({
       const stored = await readSession();
       // Inzwischen angemeldet (z. B. im Test)? Dann nichts überschreiben.
       if (get().status !== 'loading') return;
-      const expired = stored?.expiresAt ? Date.parse(stored.expiresAt) <= Date.now() : false;
-      if (stored && !expired) {
+      // Kein lokaler Ablauf: Der Server verlängert die Sitzung bei jeder Nutzung; ist sie abgelaufen, meldet er 401.
+      if (stored) {
         set({ status: 'signedIn', baseUrl: stored.baseUrl, user: stored.user, token: stored.token, signedOutReason: null });
       } else {
-        if (stored) await deleteSession();
-        set({ status: 'signedOut', baseUrl: null, user: null, token: null, signedOutReason: expired ? 'expired' : null });
+        set({ status: 'signedOut', baseUrl: null, user: null, token: null, signedOutReason: null });
       }
     })();
     return restoring;
@@ -227,9 +226,34 @@ export function getApi(): ApiClient | null {
   const { status, baseUrl, token } = useSession.getState();
   if (status !== 'signedIn' || !baseUrl || !token) return null;
   if (!cached || cached.baseUrl !== baseUrl || cached.token !== token) {
-    cached = { baseUrl, token, client: createApiClient({ baseUrl, token, onUnauthorized: () => handleUnauthorized(token) }) };
+    cached = { baseUrl, token, client: sessionBound(createApiClient({ baseUrl, token, onUnauthorized: () => handleUnauthorized(token) }), token) };
   }
   return cached.client;
+}
+
+/**
+ * Bindet einen Client an seine Sitzung: Antworten, die erst nach Ab- oder Ummeldung eintreffen, werden verworfen
+ * (Abbruch-Fehler statt Ergebnis). Sonst landete z. B. die späte Antwort für Person A im Chat von Person B.
+ */
+function sessionBound(client: ApiClient, token: string): ApiClient {
+  const bound = { ...client } as ApiClient;
+  const stale = () => {
+    const now = useSession.getState();
+    return now.status !== 'signedIn' || now.token !== token;
+  };
+  for (const [key, value] of Object.entries(client)) {
+    if (typeof value !== 'function') continue;
+    (bound as Record<string, unknown>)[key] = (...args: unknown[]) => {
+      const result = (value as (...a: unknown[]) => unknown)(...args);
+      if (!(result instanceof Promise)) return result;
+      // Nur Ergebnisse verwerfen – Fehler (z. B. das 401, das die Abmeldung selbst ausgelöst hat) unverändert weitergeben.
+      return result.then((data) => {
+        if (stale()) throw new ApiError('Die Sitzung wurde beendet.', 0, undefined, 'aborted');
+        return data;
+      });
+    };
+  }
+  return bound;
 }
 
 /**

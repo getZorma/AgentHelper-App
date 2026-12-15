@@ -136,7 +136,7 @@ Response 200:
 `replies` enthält die neu gespeicherten Antworten (normalerweise eine). Die Aufteilung in mehrere Chat-Blasen
 (`OutboundReply.messages`) macht die App **nicht** – sie zeigt pro gespeicherter Antwort eine Blase mit Absätzen.
 Bricht die Verbindung ab (App im Hintergrund), läuft der Server weiter; die App holt die Antwort per
-`GET /messages?after=…`. Ein erneutes `POST` mit derselben `clientId` innerhalb von 10 Minuten liefert das
+`GET /messages?after=…`. Ein erneutes `POST` mit derselben `clientId` liefert (ohne Zeitgrenze) das
 gespeicherte Ergebnis statt eines zweiten Laufs (Server merkt sich `client_id` an der Nutzernachricht;
 läuft der erste Lauf noch, antwortet er 409 `{ "code": "in_progress" }`).
 
