@@ -23,7 +23,8 @@ export function markSeen(userId: string, slug: string, messageId: string | null 
 }
 
 /**
- * Chats, die dieses Gerät noch nie gesehen hat, gelten als gelesen (sonst wäre nach dem Update alles „neu“).
+ * Chats, die dieses Gerät noch nie gesehen hat, gelten als gelesen (sonst wäre nach dem Update alles „neu“);
+ * was danach dazukommt, ist neu.
  * Aufrufen, sobald das Profil geladen ist.
  */
 export function adoptUnseenChats(me: Me): void {
@@ -31,7 +32,11 @@ export function adoptUnseenChats(me: Me): void {
   const fresh: Record<string, string> = {};
   for (const a of me.agents) {
     const key = seenKey(me.user.id, a.slug);
-    if (a.lastMessage && !lastSeen[key]) fresh[key] = a.lastMessage.id;
+    if (lastSeen[key]) continue;
+    // Leerer Chat (`null`): ab Anfang merken – sonst wäre die erste Nachricht darin (etwa eine Erinnerung) nie „neu“.
+    // Fehlt das Feld ganz (älterer Server), nichts merken.
+    if (a.lastMessage) fresh[key] = a.lastMessage.id;
+    else if (a.lastMessage === null) fresh[key] = '0';
   }
   if (Object.keys(fresh).length) set({ lastSeen: { ...lastSeen, ...fresh } });
 }

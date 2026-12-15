@@ -23,8 +23,16 @@ describe('ungelesen je Chat', () => {
   it('Chats, die das Gerät noch nicht kennt, gelten als gelesen', () => {
     const a = agent('a', { id: '9', role: 'assistant' });
     adoptUnseenChats(me([a, agent('b', null), agent('c')]));
-    expect(seen()).toEqual({ [seenKey('u1', 'a')]: '9' });
+    // b ist leer (null) → ab Anfang gemerkt; c ohne Feld (älterer Server) → nichts
+    expect(seen()).toEqual({ [seenKey('u1', 'a')]: '9', [seenKey('u1', 'b')]: '0' });
     expect(isUnread(a, 'u1', seen())).toBe(false);
+  });
+
+  it('erste Nachricht in einem bisher leeren Chat ist ungelesen', () => {
+    adoptUnseenChats(me([agent('b', null)]));
+    const b = agent('b', { id: '5', role: 'assistant' });
+    adoptUnseenChats(me([b]));
+    expect(isUnread(b, 'u1', seen())).toBe(true);
   });
 
   it('neue Antwort nach dem Gelesenen ist ungelesen, eigene Nachricht nicht', () => {

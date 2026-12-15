@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { acceptAiNotice, login, logout, sendText, tid } from './helpers';
+import { acceptAiNotice, login, logout, sendText, tid, unique } from './helpers';
 
 test.describe('Agentenwahl', () => {
   test.beforeEach(async ({ page }) => {
@@ -17,15 +17,53 @@ test.describe('Agentenwahl', () => {
     await expect(page.getByText(/Ich bin\s+IT-Support/).first()).toBeVisible({ timeout: 20_000 });
   });
 
-  test('Agent per Chat-Befehl wechseln aktualisiert die Kopfzeile', async ({ page }) => {
+  test('Chat-Befehl /agent wechselt nicht, sondern verweist auf die Agentenwahl', async ({ page }) => {
     await sendText(page, '/agent it-support');
-    await expect(page.getByText(/ab jetzt antwortet/i).first()).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(/Hier schreibst du immer mit Assistent/).first()).toBeVisible({ timeout: 20_000 });
+    await expect(tid(page, 'chat-agent-button')).toContainText('Assistent');
+    await expect(tid(page, 'chat-agent-button')).not.toContainText('IT-Support');
+  });
+
+  test('jeder Agent hat seinen eigenen Chat', async ({ page }) => {
+    const text = unique('Nur für den Assistenten');
+    await sendText(page, text);
+    await expect(page.getByText(text).first()).toBeVisible({ timeout: 20_000 });
+
+    await tid(page, 'chat-agent-button').click();
+    await expect(tid(page, 'agent-preview-assistent')).toBeVisible();
+    await tid(page, 'agent-option-it-support').click();
     await expect(tid(page, 'chat-agent-button')).toContainText('IT-Support', { timeout: 15_000 });
+    await expect(tid(page, 'chat-input')).toBeVisible();
+    await expect(page.getByText(text)).toHaveCount(0);
+
+    await tid(page, 'chat-agent-button').click();
+    await tid(page, 'agent-option-assistent').click();
+    await expect(tid(page, 'chat-agent-button')).toContainText('Assistent', { timeout: 15_000 });
+    await expect(page.getByText(text).first()).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('neue Antwort in einem anderen Chat wird markiert', async ({ page, mock }) => {
+    // Erst pushen, wenn das Profil geladen ist: Der (leere) IT-Support-Chat ist dann bekannt, die Erinnerung neu.
+    await tid(page, 'chat-agent-button').click();
+    await expect(tid(page, 'agent-option-it-support')).toBeVisible();
+    const text = unique('🔔 Erinnerung vom IT-Support');
+    await mock.push(text, 'it-support');
+    // Auswahl schließen; beim nächsten Öffnen lädt sie das Profil neu
+    await page.getByRole('button', { name: 'Schließen' }).first().click();
+    await expect(tid(page, 'agent-option-it-support')).toHaveCount(0);
+    await tid(page, 'chat-agent-button').click();
+    await expect(tid(page, 'agent-unread-it-support')).toBeVisible({ timeout: 20_000 });
+    await tid(page, 'agent-option-it-support').click();
+    await expect(page.getByText(text).first()).toBeVisible({ timeout: 20_000 });
+    await tid(page, 'chat-agent-button').click();
+    await expect(tid(page, 'agent-option-it-support')).toBeVisible();
+    await expect(tid(page, 'agent-unread-it-support')).toHaveCount(0);
   });
 
   test('Zurück zum Standard-Agenten', async ({ page }) => {
-    await sendText(page, '/agent it-support');
-    await expect(tid(page, 'chat-agent-button')).toContainText('IT-Support', { timeout: 20_000 });
+    await tid(page, 'chat-agent-button').click();
+    await tid(page, 'agent-option-it-support').click();
+    await expect(tid(page, 'chat-agent-button')).toContainText('IT-Support', { timeout: 15_000 });
     await tid(page, 'chat-agent-button').click();
     await tid(page, 'agent-option-default').click();
     await expect(tid(page, 'chat-agent-button')).toContainText('Assistent', { timeout: 15_000 });
