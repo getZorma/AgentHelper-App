@@ -1,0 +1,8 @@
+appId: com.zorma.agenthelper
+---
+- runFlow: launch-fresh.yaml
+- runFlow: login.yaml
+- extendedWaitUntil:
+    visible:
+      id: chat-input
+    timeout: 30000

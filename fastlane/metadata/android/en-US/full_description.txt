@@ -1,0 +1,26 @@
+AgentHelper is the mobile app for your company's AgentHelper server: chat with the AI assistants your company has set up – with your organization's knowledge, in the office and on the go.
+
+Please note: the app requires an AgentHelper server. Your company or IT department will give you the server address and your sign-in details. Without a server, the app cannot be used.
+
+WHAT YOU CAN DO
+
+• Chat: ask questions, give instructions and see answers with sources.
+• Choose assistants: switch between the assistants you have access to – for example IT support or a general assistant.
+• Voice messages: hold the microphone button and speak instead of typing.
+• Dictation: tap the microphone, speak, and the text appears in the input field – so you can review and edit it before sending.
+• Longer recordings: record meetings, notes or ideas, with pause and a note. Recording continues when the screen is locked; Android shows a notification while it runs. The assistant can summarize it or pick out tasks.
+• Read aloud: have answers read to you, automatically if you like.
+• Confirmations: when an assistant is about to carry out an action, you decide with one tap.
+• Light and dark: the app follows your device setting.
+
+YOUR DATA
+
+The app is a channel to your company's server. Messages and audio are sent there only – not to the app provider, not to advertising or analytics services. The app contains no tracking and no ads. The microphone is only used when you start a recording. Your sign-in token is kept in the device's secure storage.
+
+Speech recognition, speech output and all AI features run on your company's server and are set up there. The app itself needs no configuration: server address, email and password are all it takes.
+
+SIGNING IN
+
+Enter the address of your AgentHelper server, your email address and your password. The app checks the address and signs you in. You can sign out at any time in the settings.
+
+AgentHelper by Zorma

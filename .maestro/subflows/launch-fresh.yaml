@@ -1,0 +1,7 @@
+# Startet die App mit leerem Zustand und setzt den Mock-Server zurück (HTTP direkt über Maestro-JS).
+appId: com.zorma.agenthelper
+---
+- evalScript: ${http.post(SERVER_URL + '/__mock/reset')}
+- launchApp:
+    clearState: true
+    clearKeychain: true

@@ -1,0 +1,1 @@
+Erste Version: Chat mit den KI-Assistenten deines Unternehmens, Sprachnachrichten, Diktat, längere Audioaufnahmen und Vorlesen.

@@ -1,0 +1,9 @@
+{
+  "//": "Nur der App-Code, ohne Jest- und Node-Globals: stellt sicher, dass die App nicht versehentlich darauf baut. Läuft in `npm run typecheck` mit.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": []
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
+  "exclude": ["node_modules", "src/**/__tests__/**"]
+}

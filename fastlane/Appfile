@@ -1,0 +1,6 @@
+# Gemeinsame Kennungen für alle Lanes. Zugangsdaten kommen ausschließlich aus Umgebungsvariablen
+# (GitHub-Secrets, siehe docs/release.md) und stehen nie in Dateien.
+app_identifier("com.zorma.agenthelper") # iOS-Bundle-ID
+package_name("com.zorma.agenthelper")   # Android-Paketname
+
+team_id(ENV["APPLE_TEAM_ID"]) if ENV["APPLE_TEAM_ID"].to_s.strip != ""

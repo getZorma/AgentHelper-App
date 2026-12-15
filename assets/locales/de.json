@@ -1,0 +1,7 @@
+{
+  "ios": {
+    "CFBundleDisplayName": "AgentHelper",
+    "NSMicrophoneUsageDescription": "AgentHelper nutzt das Mikrofon nur, wenn du eine Sprachnachricht, ein Diktat oder eine Audioaufnahme startest. Die Aufnahme wird an den Server deines Unternehmens gesendet.",
+    "NSLocalNetworkUsageDescription": "AgentHelper verbindet sich mit dem AgentHelper-Server deines Unternehmens. Steht dieser in deinem lokalen Netzwerk, braucht die App dafür den Zugriff."
+  }
+}

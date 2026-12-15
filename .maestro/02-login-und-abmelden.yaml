@@ -1,0 +1,34 @@
+appId: com.zorma.agenthelper
+name: Anmelden, Sitzung bleibt nach Neustart, Abmelden
+tags: [smoke, login]
+env:
+  SERVER_URL: http://10.0.2.2:8794
+  USERNAME: demo@zorma.test
+  PASSWORD: demo-passwort
+---
+- runFlow: subflows/login-and-open-chat.yaml
+- assertVisible:
+    id: chat-list
+- takeScreenshot: chat-nach-login
+# Sitzung bleibt nach App-Neustart erhalten (ohne Daten zu löschen).
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible:
+      id: chat-input
+    timeout: 30000
+- tapOn:
+    id: settings-button
+- extendedWaitUntil:
+    visible:
+      id: settings-logout
+    timeout: 10000
+- takeScreenshot: einstellungen
+- tapOn:
+    id: settings-logout
+- extendedWaitUntil:
+    visible:
+      id: login-submit
+    timeout: 20000
+- assertNotVisible:
+    id: chat-input

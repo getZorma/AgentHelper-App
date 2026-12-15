@@ -1,0 +1,129 @@
+name: E2E
+
+# (a) Web-E2E (Playwright gegen den Mock-Server) bei PRs und Pushes auf main.
+# (b) Android-E2E (Maestro im Emulator, Release-APK mit Debug-Signatur) manuell und nachts.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      android:
+        description: 'Android-E2E (Emulator) mit ausführen'
+        type: boolean
+        default: true
+  schedule:
+    - cron: '17 2 * * *' # nachts 02:17 UTC
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '26'
+  E2E_MOCK_PORT: '8794'
+  E2E_WEB_PORT: '8095'
+
+jobs:
+  web:
+    name: Web-E2E (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Playwright-Browser installieren
+        run: npx playwright install --with-deps chromium
+      - name: Web-E2E
+        run: npm run e2e:web
+      - name: Berichte hochladen
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            e2e/.report
+            e2e/.results
+          if-no-files-found: ignore
+          retention-days: 14
+
+  android:
+    name: Android-E2E (Maestro, Emulator)
+    # Nur nachts und manuell – nicht bei jedem PR (Emulator + Gradle-Build dauern).
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.android) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      MAESTRO_VERSION: '2.14.0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci
+
+      - name: Native Android-Projekt erzeugen (CNG)
+        run: npx expo prebuild -p android --no-install
+
+      - name: Klartext-HTTP für den Mock-Server (nur im Test-Build) erlauben
+        run: |
+          manifest=android/app/src/main/AndroidManifest.xml
+          if ! grep -q 'usesCleartextTraffic' "$manifest"; then
+            sed -i 's#<application #<application android:usesCleartextTraffic="true" #' "$manifest"
+          fi
+          grep -n 'usesCleartextTraffic' "$manifest"
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Release-APK bauen (Debug-Signatur aus dem Expo-Template)
+        working-directory: android
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64
+
+      - name: Maestro installieren
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: KVM aktivieren
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Flows im Emulator ausführen
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          APK: ${{ github.workspace }}/android/app/build/outputs/apk/release/app-release.apk
+          E2E_ARTIFACTS: ${{ github.workspace }}/e2e-artifacts
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -camera-back none
+          script: bash scripts/e2e/android-run.sh
+
+      - name: Berichte hochladen
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-e2e
+          path: e2e-artifacts
+          if-no-files-found: ignore
+          retention-days: 14

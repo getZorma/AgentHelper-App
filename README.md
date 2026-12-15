@@ -1,5 +1,9 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# zorma-agents-app
+# AgentHelper App
 
-Created in [T3 Code](https://t3.codes).
+Mobile-App für [AgentHelper by Zorma](https://github.com/getZorma/AgenticSupport): Chat, Sprachnachrichten,
+Audioaufnahmen und Vorlesen – als Kanal zum eigenen AgentHelper-Server. Anmeldung nur mit Server-Adresse,
+Benutzername und Passwort; alle KI-Funktionen laufen auf dem Server.
+
+Siehe [AGENTS.md](AGENTS.md) für Aufbau und Befehle, [docs/api-contract.md](docs/api-contract.md) für die Schnittstelle.

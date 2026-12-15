@@ -1,0 +1,24 @@
+appId: com.zorma.agenthelper
+name: Login mit falschem Passwort zeigt Fehler
+tags: [smoke, login]
+env:
+  SERVER_URL: http://10.0.2.2:8794   # Android-Emulator; iOS-Simulator: http://localhost:8794
+  USERNAME: demo@zorma.test
+  PASSWORD: demo-passwort
+---
+- runFlow: subflows/launch-fresh.yaml
+- extendedWaitUntil:
+    visible:
+      id: login-submit
+    timeout: 30000
+- runFlow:
+    file: subflows/login.yaml
+    env:
+      PASSWORD: falsch-falsch
+- extendedWaitUntil:
+    visible:
+      id: login-error
+    timeout: 20000
+- assertNotVisible:
+    id: chat-input
+- takeScreenshot: login-fehler

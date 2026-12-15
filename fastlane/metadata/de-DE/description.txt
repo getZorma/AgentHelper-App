@@ -1,0 +1,26 @@
+AgentHelper ist die mobile App für den AgentHelper-Server deines Unternehmens: Du chattest mit den KI-Assistenten, die dein Unternehmen eingerichtet hat – mit dem Wissen deiner Firma, im Büro und unterwegs.
+
+Wichtig vorab: Die App braucht einen AgentHelper-Server. Adresse und Zugangsdaten bekommst du von deinem Unternehmen oder deiner IT. Ohne Server kannst du die App nicht nutzen.
+
+WAS DU MIT DER APP MACHEN KANNST
+
+• Chatten: Stelle Fragen, gib Aufträge und lass dir Antworten mit Quellenangaben zeigen.
+• Assistenten wählen: Wechsle zwischen den Assistenten, die für dich freigeschaltet sind.
+• Sprachnachrichten: Halte das Mikrofon gedrückt und sprich, statt zu tippen.
+• Diktat: Tippe auf das Mikrofon, sprich los und der Text landet im Eingabefeld – zum Prüfen und Anpassen vor dem Senden.
+• Längere Aufnahmen: Nimm Besprechungen, Notizen oder Gedanken auf, mit Pause und Notiz. Die Aufnahme läuft auch bei gesperrtem Bildschirm weiter. Der Assistent fasst zusammen oder erkennt Aufgaben.
+• Vorlesen: Lass dir Antworten vorlesen, auf Wunsch automatisch.
+• Bestätigungen: Wenn ein Assistent etwas ausführen soll, entscheidest du mit einem Tipp.
+• Hell und Dunkel: Die App folgt der Einstellung deines Geräts.
+
+DEINE DATEN
+
+Die App ist ein Kanal zum Server deines Unternehmens. Nachrichten und Audio gehen nur dorthin – nicht an den App-Anbieter, nicht an Werbe- oder Analysedienste. Die App enthält kein Tracking und keine Werbung. Das Mikrofon wird nur benutzt, wenn du eine Aufnahme startest. Dein Anmeldetoken liegt im sicheren Speicher des Geräts.
+
+Die Spracherkennung, die Sprachausgabe und alle KI-Funktionen laufen auf dem Server deines Unternehmens und werden dort eingerichtet. Die App selbst braucht keine Konfiguration: Server-Adresse, E-Mail und Passwort genügen.
+
+ANMELDUNG
+
+Gib die Server-Adresse deines AgentHelper, deine E-Mail-Adresse und dein Passwort ein. Die App prüft die Adresse und meldet dich an. Abmelden kannst du jederzeit in den Einstellungen.
+
+AgentHelper by Zorma

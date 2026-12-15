@@ -1,0 +1,106 @@
+/**
+ * Globale Texte der App (Deutsch, Du-Form, kurz und freundlich). Features halten ihre eigenen Texte
+ * in ihren Ordnern (z. B. src/features/chat/strings.ts).
+ *
+ * Regeln: Buttons sagen, was passiert. Fehler sagen, was los ist und was hilft – ohne Entschuldigung.
+ */
+import { SERVER_URL_EXAMPLE } from '@/config';
+
+export const de = {
+  common: {
+    appName: 'AgentHelper',
+    back: 'Zurück',
+    close: 'Schließen',
+    cancel: 'Abbrechen',
+    retry: 'Noch einmal versuchen',
+    loading: 'Lädt …',
+  },
+
+  login: {
+    title: 'Anmelden',
+    intro: 'Verbinde die App mit dem AgentHelper deiner Firma.',
+
+    serverLabel: 'Server-Adresse',
+    serverHint: `z. B. ${SERVER_URL_EXAMPLE}`,
+    usernameLabel: 'E-Mail-Adresse',
+    usernamePlaceholder: 'anna@firma.de',
+    passwordLabel: 'Passwort',
+    showPassword: 'Passwort anzeigen',
+    hidePassword: 'Passwort verbergen',
+    submit: 'Anmelden',
+    credentialsNote: 'Adresse und Zugangsdaten bekommst du von deiner Administration.',
+    privacy: 'Datenschutz',
+
+    serverChecking: 'Adresse wird geprüft …',
+    serverFound: (version: string) => (version ? `AgentHelper ${version} gefunden` : 'AgentHelper gefunden'),
+    insecure: 'Unverschlüsselte Verbindung (http). Dein Passwort wäre im Netzwerk mitlesbar – nimm https, wenn dein Server es anbietet.',
+    sessionExpired: 'Deine Sitzung ist abgelaufen. Melde dich neu an.',
+
+    errors: {
+      serverRequired: 'Trage die Adresse deines AgentHelper-Servers ein.',
+      serverInvalid: 'Das ist keine gültige Adresse. Sie sieht zum Beispiel so aus: ' + SERVER_URL_EXAMPLE,
+      usernameRequired: 'Trage deine E-Mail-Adresse ein.',
+      passwordRequired: 'Trage dein Passwort ein.',
+
+      unreachable: 'Unter dieser Adresse antwortet kein Server. Prüfe die Schreibweise und deine Internetverbindung.',
+      httpBlocked: 'Auf dem iPhone sind http-Adressen nur im lokalen Netz erlaubt – nimm https.',
+      notAgentHelper: 'Unter dieser Adresse läuft kein AgentHelper. Frag deine Administration nach der richtigen Adresse.',
+      appDisabled: 'Der Zugang per App ist auf diesem Server abgeschaltet. Deine Administration kann ihn im Dashboard einschalten.',
+      appTooOld: 'Der Server ist neuer als diese App. Aktualisiere die App und melde dich dann an.',
+      serverTooOld: 'Der Server ist zu alt für diese App. Deine Administration muss ihn aktualisieren.',
+
+      invalidCredentials: 'E-Mail-Adresse oder Passwort stimmt nicht.',
+      rateLimited: 'Zu viele Anmeldeversuche. Warte ein paar Minuten und versuche es dann noch einmal.',
+      network: 'Der Server ist gerade nicht erreichbar. Prüfe deine Internetverbindung und versuche es noch einmal.',
+      timeout: 'Der Server hat zu lange nicht geantwortet. Versuche es gleich noch einmal.',
+      unknown: 'Die Anmeldung hat nicht geklappt. Versuche es noch einmal.',
+    },
+  },
+
+  settings: {
+    title: 'Einstellungen',
+
+    account: 'Konto',
+    signedInAs: (name: string, email: string) => `Angemeldet als ${name}, ${email}`,
+    server: 'Server',
+
+    speech: 'Vorlesen',
+    autoPlayLabel: 'Antworten vorlesen',
+    autoPlay: {
+      off: { title: 'Aus', description: 'Du startest das Vorlesen selbst – über den Lautsprecher an der Antwort.' },
+      voice: { title: 'Wenn ich spreche', description: 'Auf eine Sprachnachricht antwortet der Assistent hörbar.' },
+      always: { title: 'Immer', description: 'Jede neue Antwort wird vorgelesen.' },
+    },
+    playbackRate: 'Vorlesetempo',
+    playbackRateOption: (rate: string) => `${rate}×`,
+    playbackRateSpoken: (rate: string) => `${rate}-fache Geschwindigkeit`,
+    speechUnavailable: 'Auf diesem Server ist das Vorlesen nicht eingerichtet. Deine Administration kann es im Dashboard einschalten.',
+
+    input: 'Eingabe',
+    sendOnEnter: 'Mit Enter senden',
+    sendOnEnterHint: 'Umschalt + Enter fügt eine neue Zeile ein.',
+
+    about: 'Über die App',
+    version: 'Version',
+    aiNotice: 'KI und deine Daten',
+    privacy: 'Datenschutz',
+    help: 'Hilfe',
+    opensInBrowser: 'Öffnet im Browser',
+
+    logout: 'Abmelden',
+    logoutTitle: 'Abmelden?',
+    logoutMessage: 'Dein Chat bleibt auf dem Server erhalten. Auf diesem Gerät meldest du dich danach neu an.',
+    logoutCancel: 'Angemeldet bleiben',
+  },
+
+  errors: {
+    title: 'Hier ist etwas schiefgegangen',
+    message: 'Die App konnte diese Seite nicht anzeigen. Starte sie neu, wenn das öfter passiert.',
+    retry: 'Seite neu laden',
+  },
+} as const;
+
+/** Dezimalzahl in deutscher Schreibweise (1.25 → „1,25“). */
+export function formatNumber(value: number): string {
+  return String(value).replace('.', ',');
+}
