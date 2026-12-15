@@ -9,9 +9,17 @@ Grundsätze
 - Die App ist ein **Kanal** wie Telegram oder Teams, keine Verwaltung. Alles Fachliche (Agenten, KI-Modelle,
   Spracherkennung, Sprachausgabe) läuft auf dem Server und wird im Dashboard eingerichtet.
 - Die App kennt nur: Base-URL, Benutzername (= E-Mail des Nutzers im Dashboard), Passwort.
-- Intern ist die App der Kanal `"app"`. Pro Nutzer gibt es **eine** Unterhaltung (wie ein Direktchat):
-  `conversations.channel = 'app'`, `conversations.external_id = <users.id>`, `type = 'direct'`.
-  Agentenwechsel läuft wie in den anderen Kanälen (`/agent <name>`, „IT-Support, …“) über `handleInbound`.
+- Intern ist die App der Kanal `"app"`. **Jeder Agent hat seinen eigenen Chat** (wie getrennte Direktchats):
+  `conversations.channel = 'app'`, `conversations.external_id = <users.id>:<agents.id>`, `type = 'direct'`.
+  In einem Agenten-Chat antwortet immer dieser Agent – keine Anrede „IT-Support, …“, kein `@slug`; `/agent <name>`
+  verweist dort auf die Agentenwahl der App. Gewechselt wird in der App, indem sie einen anderen Chat öffnet.
+- Welcher Chat gemeint ist, sagt das Feld `agent` (Slug) an `GET /messages`, `POST /messages` und `POST /audio`.
+  **Ohne** `agent` gilt der Chat des aktuellen Agenten (`currentAgent` aus `/me`) – so laufen ältere App-Versionen mit
+  nur einem Chat weiter. Unbekannter oder nicht (mehr) freigegebener Agent → 404 `not_found`.
+- Nachrichten-IDs, Aufnahmen, Bestätigungen und `clientId`s sind über alle Chats einer Person eindeutig;
+  `/messages/:id/speech`, `/messages/:id/report`, `/audio/:id` und `/confirmations/:id` brauchen deshalb kein `agent`.
+- Server bis 1.4 kannten nur eine gemeinsame Unterhaltung. Beim Update verteilt der Server sie auf die Agenten-Chats
+  (Migration 016); Zeilen ohne Agent (Befehle) gehen zum Agenten, mit dem davor geschrieben wurde.
 
 ## Allgemeines
 
@@ -76,18 +84,23 @@ Widerruft die aktuelle Sitzung.
 {
   "user": { "id": "uuid", "displayName": "Anna Muster", "email": "anna@firma.de" },
   "currentAgent": { "slug": "assistent", "name": "Assistent", "description": "…" } ,
-  "agents": [ { "slug": "assistent", "name": "Assistent", "description": "…", "personal": false } ],
+  "agents": [ { "slug": "assistent", "name": "Assistent", "description": "…", "personal": false,
+                "lastMessage": { "id": "1234", "role": "assistant", "text": "…", "createdAt": "…" } | null } ],
   "features": { "speechToText": true, "textToSpeech": true, "maxAudioSeconds": 3600, "maxAudioBytes": 26214400 }
 }
 ```
-`currentAgent` kann `null` sein (kein Agent freigeschaltet).
+`currentAgent` kann `null` sein (kein Agent freigeschaltet). Er ist der zuletzt gewählte Agent: Dessen Chat öffnet die
+App beim Start. `agents[].lastMessage` ist die letzte Nachricht im Chat mit diesem Agenten (`text` höchstens 200 Zeichen,
+`null` = noch nichts geschrieben) – für die Vorschau in der Agentenwahl und „ungelesen“ (die App merkt sich je Chat die
+zuletzt gesehene `id`). Fehlt das Feld (Server bis 1.4), zeigt die App keine Vorschau.
 
 ### `POST /agent`
 Request `{ "slug": "it-support" }` oder `{ "slug": null }` (zurück zum Standard). Setzt `users.default_agent_id`
-wie `/agent <name>`. Response: wie `GET /me`.
+wie `/agent <name>`. Response: wie `GET /me`. Die App ruft das beim Öffnen eines Agenten-Chats auf, damit sie beim
+nächsten Start (auch auf anderen Geräten) dort weitermacht; der Verlauf wechselt dadurch nicht.
 
-### `GET /messages?before=<id>&after=<id>&limit=<n>`
-Verlauf der App-Unterhaltung, **aufsteigend** nach `id` sortiert. `limit` Standard 50, max 200.
+### `GET /messages?agent=<slug>&before=<id>&after=<id>&limit=<n>`
+Verlauf des Chats mit dem Agenten `agent` (ohne: mit dem aktuellen Agenten), **aufsteigend** nach `id` sortiert. `limit` Standard 50, max 200.
 `before`: ältere Seite (Pagination nach oben). `after`: nur neuere (Polling, z. B. Erinnerungen), die ältesten zuerst.
 ```json
 { "messages": [ Message, … ], "hasMore": true }
@@ -127,8 +140,8 @@ Verlauf der App-Unterhaltung, **aufsteigend** nach `id` sortiert. `limit` Standa
 ```
 
 ### `POST /messages`
-Request: `{ "text": "Wie komme ich ins VPN?", "clientId": "<uuid der App, für Idempotenz/Zuordnung>" }`
-(`text` 1–20 000 Zeichen.) Läuft synchron durch `handleInbound` (kann bis ~3 min dauern).
+Request: `{ "text": "Wie komme ich ins VPN?", "clientId": "<uuid der App, für Idempotenz/Zuordnung>", "agent"?: "it-support" }`
+(`text` 1–20 000 Zeichen; `agent` wählt den Chat, ohne Angabe der des aktuellen Agenten.) Läuft synchron durch `handleInbound` (kann bis ~3 min dauern).
 Response 200:
 ```json
 { "clientId": "…", "userMessage": Message, "replies": [ Message ] }
@@ -147,6 +160,7 @@ Felder:
 - `kind`: `"voice"` (Sprachnachricht/gesprochene Anweisung) oder `"recording"` (längere Aufnahme, z. B. Besprechung,
   Diktat, Notiz – der Agent soll sie verarbeiten).
 - `clientId`: wie bei `/messages`.
+- `agent` (optional): Chat, wie bei `/messages`.
 - `durationMs`: Länge laut App (Ganzzahl).
 - `note` (optional, nur `recording`): Begleittext der Person, z. B. „Fass das bitte zusammen“.
 
@@ -217,7 +231,8 @@ kommen ins Dashboard). Pro Nutzer Liste der App-Geräte (`GET /api/v1/users/:id/
 Login: `login-server-url`, `login-username`, `login-password`, `login-submit`, `login-error`.
 Chat: `chat-list`, `chat-input`, `chat-send`, `chat-mic`, `chat-record`, `chat-agent-button`,
 `message-<id>`, `message-speak-<id>`, `confirmation-approve-<id>`, `confirmation-deny-<id>`,
-`agent-option-<slug>`, `agent-option-default`.
+`agent-option-<slug>`, `agent-option-default`, `agent-preview-<slug>` (letzte Nachricht), `agent-unread-<slug>`
+(neue Antwort in diesem Chat), `chat-unread-elsewhere` (Punkt in der Kopfzeile: neue Antwort in einem anderen Chat).
 Nachricht (langes Drücken): `message-actions`, `message-action-copy`, `message-action-report`, `report-reason`,
 `report-submit`, `report-cancel`.
 KI-Hinweis (einmalig nach dem Login, erneut in den Einstellungen): `ai-notice`, `ai-notice-accept`, `settings-ai-notice`.

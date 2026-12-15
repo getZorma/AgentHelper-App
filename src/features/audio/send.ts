@@ -5,8 +5,8 @@
  */
 import { ApiError, mayHaveArrived, type ApiClient } from '@/api/client';
 import type { AudioKind, Message, SendResult } from '@/api/types';
-import { compareIds, useChatStore } from '@/features/chat/store';
-import { syncAgentFrom } from '@/state/me';
+import { agentParam, chatOfPending, compareIds, getChat, useChatStore, type ChatKey } from '@/features/chat/store';
+import { useMeStore } from '@/state/me';
 import { getApi } from '@/state/session';
 
 import { toUploadFile } from './recordingOptions';
@@ -33,21 +33,18 @@ export type AudioSendOutcome = { ok: true; result: SendResult } | { ok: false; e
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function lastMessageId(): string | null {
-  const msgs = useChatStore.getState().messages;
-  return msgs.length ? msgs[msgs.length - 1].id : null;
-}
+const lastMessageId = (chat: ChatKey): string | null => getChat(chat).messages.at(-1)?.id ?? null;
 
 /**
  * Nach Verbindungsabbruch nachsehen, ob die Aufnahme angekommen ist (Server arbeitet weiter).
  * Zuordnung über die `clientId` an der Nutzernachricht.
  */
-async function recover(api: ApiClient, clientId: string, sinceId: string | null): Promise<SendResult | null> {
+async function recover(api: ApiClient, chat: ChatKey, clientId: string, sinceId: string | null): Promise<SendResult | null> {
   for (let attempt = 0; attempt < 3; attempt++) {
     await wait(1500 * (attempt + 1));
     let page;
     try {
-      page = await api.listMessages(sinceId ? { after: sinceId, limit: 200 } : { limit: 50 });
+      page = await api.listMessages({ ...agentParam(chat), ...(sinceId ? { after: sinceId, limit: 200 } : { limit: 50 }) });
     } catch {
       continue;
     }
@@ -64,9 +61,9 @@ function errorText(e: unknown, kind: AudioKind): string {
   return kind === 'voice' ? s.voiceSendFailed : s.recordSendFailed;
 }
 
-async function run(api: ApiClient, clientId: string, input: AudioSendInput): Promise<AudioSendOutcome> {
+async function run(api: ApiClient, chat: ChatKey, clientId: string, input: AudioSendInput): Promise<AudioSendOutcome> {
   const store = useChatStore.getState;
-  const sinceId = lastMessageId();
+  const sinceId = lastMessageId(chat);
   try {
     const result = await api.sendAudio({
       file: toUploadFile(input.uri, input.kind),
@@ -74,10 +71,10 @@ async function run(api: ApiClient, clientId: string, input: AudioSendInput): Pro
       clientId,
       durationMs: Math.round(input.durationMs),
       note: input.kind === 'recording' ? input.note : undefined,
+      ...agentParam(chat),
     });
     store().resolvePending(clientId, result);
-    syncAgentFrom(result.replies);
-    maybeAutoPlay(result.replies, { triggeredByVoice: input.kind === 'voice' });
+    if (store().active === chat) maybeAutoPlay(result.replies, { triggeredByVoice: input.kind === 'voice' });
     return { ok: true, result };
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
@@ -85,11 +82,11 @@ async function run(api: ApiClient, clientId: string, input: AudioSendInput): Pro
       return { ok: false, error: e.message };
     }
     if (mayHaveArrived(e)) {
-      const result = await recover(api, clientId, sinceId);
+      const result = await recover(api, chat, clientId, sinceId);
       if (result) {
         store().resolvePending(clientId, result);
         if (result.replies.length) maybeAutoPlay(result.replies, { triggeredByVoice: input.kind === 'voice' });
-        else store().setAwaitingReplyAfter(result.userMessage.id);
+        else store().setAwaitingReplyAfter(chat, result.userMessage.id);
         return { ok: true, result };
       }
     }
@@ -100,12 +97,14 @@ async function run(api: ApiClient, clientId: string, input: AudioSendInput): Pro
 }
 
 /**
- * Aufnahme als Nachricht senden. Legt sofort einen offenen Eintrag im Chat an und gibt dessen `clientId`
- * sowie ein Promise auf das Ergebnis zurück.
+ * Aufnahme als Nachricht senden – in den gerade offenen Chat. Legt sofort einen offenen Eintrag dort an und gibt
+ * dessen `clientId` sowie ein Promise auf das Ergebnis zurück.
  */
 export function sendAudioMessage(input: AudioSendInput): { clientId: string; done: Promise<AudioSendOutcome> } {
   const clientId = newClientId();
-  useChatStore.getState().addPending({
+  // Offener Chat; steht noch keiner fest (z. B. /record direkt aufgerufen), der des aktuellen Agenten
+  const chat: ChatKey = useChatStore.getState().active ?? useMeStore.getState().me?.currentAgent?.slug ?? '';
+  useChatStore.getState().addPending(chat, {
     clientId,
     kind: input.kind,
     text: input.kind === 'recording' ? (input.note?.trim() ?? '') : '',
@@ -120,7 +119,7 @@ export function sendAudioMessage(input: AudioSendInput): { clientId: string; don
     useChatStore.getState().failPending(clientId, error);
     return { clientId, done: Promise.resolve({ ok: false, error }) };
   }
-  return { clientId, done: run(api, clientId, input) };
+  return { clientId, done: run(api, chat, clientId, input) };
 }
 
 /**
@@ -129,11 +128,12 @@ export function sendAudioMessage(input: AudioSendInput): { clientId: string; don
  * (Eintrag unbekannt oder lokale Datei fehlt), sonst ein Promise auf das Ergebnis.
  */
 export function retryAudioPending(clientId: string): Promise<AudioSendOutcome> | null {
-  const item = useChatStore.getState().pending.find((p) => p.clientId === clientId);
+  const chat = chatOfPending(clientId);
+  const item = chat === undefined ? undefined : getChat(chat).pending.find((p) => p.clientId === clientId);
   const api = getApi();
-  if (!item || item.kind === 'text' || !item.localAudioUri || !api) return null;
+  if (chat === undefined || !item || item.kind === 'text' || !item.localAudioUri || !api) return null;
   useChatStore.getState().retryPending(clientId);
-  return run(api, clientId, {
+  return run(api, chat, clientId, {
     kind: item.kind,
     uri: item.localAudioUri,
     durationMs: item.durationMs ?? 0,

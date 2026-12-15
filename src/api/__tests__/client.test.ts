@@ -125,10 +125,12 @@ describe('Anfragen', () => {
     await api.listMessages({ before: '100', limit: 20 });
     await api.listMessages({ after: '5' });
     await api.listMessages();
+    await api.listMessages({ agent: 'it support', after: '7' });
     expect(calls.map((c) => c.url)).toEqual([
       'https://localhost:8787/api/app/v1/messages?before=100&limit=20',
       'https://localhost:8787/api/app/v1/messages?after=5',
       'https://localhost:8787/api/app/v1/messages',
+      'https://localhost:8787/api/app/v1/messages?agent=it%20support&after=7',
     ]);
     expect(calls[0].init.headers.authorization).toBe('Bearer abc');
   });
@@ -137,11 +139,13 @@ describe('Anfragen', () => {
     mockFetch(() => respond(200, {}));
     const api = createApiClient({ baseUrl: 'http://x.test', token: 't' });
     await api.sendMessage({ text: 'Hallo', clientId: 'c1' });
+    await api.sendMessage({ text: 'Hi', clientId: 'c2', agent: 'buchhaltung' });
     await api.setAgent('it-support');
     await api.setAgent(null);
     await api.decideConfirmation('conf/1', 'approve');
     expect(calls.map((c) => [c.init.method, c.url.replace('http://x.test/api/app/v1', ''), c.init.body])).toEqual([
       ['POST', '/messages', JSON.stringify({ text: 'Hallo', clientId: 'c1' })],
+      ['POST', '/messages', JSON.stringify({ text: 'Hi', clientId: 'c2', agent: 'buchhaltung' })],
       ['POST', '/agent', JSON.stringify({ slug: 'it-support' })],
       ['POST', '/agent', JSON.stringify({ slug: null })],
       ['POST', '/confirmations/conf%2F1', JSON.stringify({ decision: 'approve' })],
@@ -178,7 +182,7 @@ describe('Anfragen', () => {
     const api = createApiClient({ baseUrl: 'http://x.test', token: 't' });
     const file = { uri: 'file:///a.m4a', mimeType: 'audio/mp4', name: 'a.m4a' };
     await api.sendAudio({ file, kind: 'recording', clientId: 'c1', durationMs: 5300.4, note: '  Fass zusammen  ' });
-    await api.sendAudio({ file, kind: 'voice', clientId: 'c2', durationMs: 1000, note: '   ' });
+    await api.sendAudio({ file, kind: 'voice', clientId: 'c2', durationMs: 1000, note: '   ', agent: 'buchhaltung' });
     await api.transcribe(file);
     const [a, b, c] = calls;
     expect(a.url).toBe('http://x.test/api/app/v1/audio');
@@ -189,6 +193,8 @@ describe('Anfragen', () => {
     expect(parts(fa)).toMatchObject({ kind: 'recording', clientId: 'c1', durationMs: '5300', note: 'Fass zusammen' });
     expect(parts(fa).file).toEqual({ uri: 'file:///a.m4a', name: 'a.m4a', type: 'audio/mp4' });
     expect(parts(b.init.body)).not.toHaveProperty('note');
+    expect(parts(b.init.body)).toMatchObject({ agent: 'buchhaltung' });
+    expect(parts(fa)).not.toHaveProperty('agent');
     expect(c.url).toBe('http://x.test/api/app/v1/transcribe');
     expect(Object.keys(parts(c.init.body))).toEqual(['file']);
   }

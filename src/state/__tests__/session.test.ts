@@ -127,7 +127,7 @@ describe('signOut', () => {
   it('meldet sofort ab, widerruft das Token auf dem Server, löscht Speicher, Chat, Profil und Audiodateien', async () => {
     const { useSession, SecureStore, useChatStore, clearAudioCache, useMeStore } = load();
     await useSession.getState().signIn('x.de', 'a', 'b');
-    useChatStore.getState().mergeMessages([
+    useChatStore.getState().mergeMessages('assistent', [
       { id: '1', role: 'user', text: 'Geheim', createdAt: new Date().toISOString(), clientId: 'c1', agent: null, sources: [], audio: null, confirmations: [] },
     ]);
     useMeStore.setState({ me: { user: USER, currentAgent: null, agents: [], features: { speechToText: true, textToSpeech: true, maxAudioSeconds: 60, maxAudioBytes: 1 } } });
@@ -136,7 +136,7 @@ describe('signOut', () => {
     await useSession.getState().signOut();
     expect(useSession.getState()).toMatchObject({ status: 'signedOut', token: null, user: null, baseUrl: null });
     expect(await SecureStore.getItemAsync('agenthelper.session')).toBeNull();
-    expect(useChatStore.getState().messages).toEqual([]);
+    expect(useChatStore.getState().chats).toEqual({});
     expect(useMeStore.getState().me).toBeNull();
     expect(clearAudioCache).toHaveBeenCalledTimes(1);
     expect(calls).toHaveLength(1);

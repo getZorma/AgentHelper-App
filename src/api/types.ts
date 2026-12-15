@@ -29,10 +29,24 @@ export type User = { id: string; displayName: string; email: string };
 export type LoginRequest = { username: string; password: string; deviceName?: string; platform?: Platform };
 export type LoginResponse = { token: string; expiresAt: string; user: User };
 
-export type AgentSummary = { slug: string; name: string; description: string; personal?: boolean };
+/** Letzte Nachricht im Chat mit einem Agenten (Vorschau in der Agentenwahl, „ungelesen“ über die `id`). */
+export type LastMessage = { id: string; role: 'user' | 'assistant'; text: string; createdAt: string };
+
+/**
+ * Jeder Agent hat seinen eigenen Chat. `lastMessage` gibt es ab Server 1.5 (ältere Server: fehlt);
+ * `null` = noch nichts geschrieben.
+ */
+export type AgentSummary = {
+  slug: string;
+  name: string;
+  description: string;
+  personal?: boolean;
+  lastMessage?: LastMessage | null;
+};
 
 export type Me = {
   user: User;
+  /** Zuletzt gewählter Agent – dessen Chat öffnet die App beim Start (`POST /agent` setzt ihn). */
   currentAgent: AgentSummary | null;
   agents: AgentSummary[];
   features: Features;
@@ -71,7 +85,8 @@ export type Message = {
  */
 export type MessagesPage = { messages: Message[]; hasMore: boolean };
 
-export type SendMessageRequest = { text: string; clientId: string };
+/** `agent`: Slug des Agenten, in dessen Chat die Nachricht geht; ohne Angabe der aktuelle Agent. */
+export type SendMessageRequest = { text: string; clientId: string; agent?: string };
 export type SendResult = { clientId: string; userMessage: Message; replies: Message[] };
 
 /** `POST /messages/:id/report` – Antwort des Assistenten melden (anstößig oder falsch). Antwort: 204. */

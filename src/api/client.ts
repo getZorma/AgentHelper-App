@@ -270,10 +270,11 @@ export type ApiClient = {
   authHeaders(): Record<string, string>;
   me(): Promise<Me>;
   setAgent(slug: string | null): Promise<Me>;
-  listMessages(p?: { before?: string; after?: string; limit?: number }): Promise<MessagesPage>;
+  /** `agent`: Chat mit diesem Agenten (Slug); ohne Angabe der Chat mit dem aktuellen Agenten. */
+  listMessages(p?: { agent?: string; before?: string; after?: string; limit?: number }): Promise<MessagesPage>;
   sendMessage(req: SendMessageRequest, signal?: AbortSignal): Promise<SendResult>;
   sendAudio(
-    p: { file: UploadFile; kind: AudioKind; clientId: string; durationMs: number; note?: string },
+    p: { file: UploadFile; kind: AudioKind; clientId: string; durationMs: number; note?: string; agent?: string },
     signal?: AbortSignal,
   ): Promise<SendResult>;
   transcribe(file: UploadFile, signal?: AbortSignal): Promise<{ text: string }>;
@@ -312,6 +313,7 @@ export function createApiClient(o: { baseUrl: string; token: string; onUnauthori
 
     listMessages: (p = {}) => {
       const query: string[] = [];
+      if (p.agent) query.push(`agent=${encodeURIComponent(p.agent)}`);
       if (p.before) query.push(`before=${encodeURIComponent(p.before)}`);
       if (p.after) query.push(`after=${encodeURIComponent(p.after)}`);
       if (p.limit != null) query.push(`limit=${encodeURIComponent(String(p.limit))}`);
@@ -328,6 +330,7 @@ export function createApiClient(o: { baseUrl: string; token: string; onUnauthori
       form.append('clientId', p.clientId);
       form.append('durationMs', String(Math.max(0, Math.round(p.durationMs))));
       if (p.note?.trim()) form.append('note', p.note.trim());
+      if (p.agent) form.append('agent', p.agent);
       return call<SendResult>('/audio', { method: 'POST', form, signal, timeoutMs: LONG_TIMEOUT_MS });
     },
 

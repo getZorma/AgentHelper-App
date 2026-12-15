@@ -1,7 +1,8 @@
 /** Texte des Chats (Deutsch, Du-Form). */
 export const chatStrings = {
   headerFallback: 'AgentHelper',
-  headerHint: 'Agent wechseln',
+  headerHint: 'Anderen Agenten öffnen – jeder hat seinen eigenen Chat',
+  unreadElsewhere: 'Neue Antwort in einem anderen Chat',
   noAgent: 'Kein Agent freigeschaltet',
   settings: 'Einstellungen',
 
@@ -66,11 +67,14 @@ export const chatStrings = {
   aiNoticePrivacy: 'Datenschutzerklärung',
 
   agentSheetTitle: 'Mit wem möchtest du sprechen?',
+  agentSheetHint: 'Jeder Agent hat seinen eigenen Chat.',
+  agentUnread: 'Neue Antwort',
+  agentNoMessages: 'Noch keine Nachrichten',
+  agentLastMine: (text: string) => `Du: ${text}`,
   agentPersonal: 'Persönlich',
   agentCurrent: 'Aktiv',
   agentDefault: 'Standard-Agent',
   agentDefaultHint: 'Zurück zur Voreinstellung',
-  agentSwitched: (name: string) => `Du sprichst jetzt mit ${name}.`,
   agentSwitchFailed: 'Der Agent konnte nicht gewechselt werden.',
   close: 'Schließen',
 
