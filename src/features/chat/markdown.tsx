@@ -273,37 +273,9 @@ function renderBlocks(tokens: Token[], ctx: Ctx, keyPrefix = 'b'): ReactNode[] {
       case 'hr':
         out.push(<View key={key} style={[styles.hr, { backgroundColor: ctx.p.border }]} />);
         return;
-      case 'table': {
-        const tb = t as Tokens.Table;
-        const cell = (c: Tokens.TableCell, k: string, header: boolean) => (
-          <View key={k} style={[styles.cell, { borderColor: ctx.p.border }]}>
-            <Text
-              style={[
-                ctx.base,
-                header && styles.strong,
-                c.align ? { textAlign: c.align } : null,
-              ]}
-            >
-              {renderInline(c.tokens, ctx, k)}
-            </Text>
-          </View>
-        );
-        out.push(
-          <ScrollView key={key} horizontal showsHorizontalScrollIndicator={false}>
-            <View style={[styles.table, { borderColor: ctx.p.border }]}>
-              <View style={[styles.row, { backgroundColor: ctx.p.codeBg }]}>
-                {tb.header.map((c, j) => cell(c, `${key}-h${j}`, true))}
-              </View>
-              {tb.rows.map((r, ri) => (
-                <View key={`${key}-r${ri}`} style={styles.row}>
-                  {r.map((c, j) => cell(c, `${key}-r${ri}-${j}`, false))}
-                </View>
-              ))}
-            </View>
-          </ScrollView>,
-        );
+      case 'table':
+        out.push(<MarkdownTable key={key} table={t as Tokens.Table} ctx={ctx} />);
         return;
-      }
       case 'html':
         out.push(
           <Text key={key} style={ctx.base}>
@@ -322,6 +294,98 @@ function renderBlocks(tokens: Token[], ctx: Ctx, keyPrefix = 'b'): ReactNode[] {
     }
   });
   return out;
+}
+
+// ---------------------------------------------------------------- Tabellen
+
+const COL_MIN = 64;
+const COL_MAX = 240;
+const CELL_PAD_X = 8;
+
+function plain(c: Tokens.TableCell): string {
+  return c.text.replace(/[*_`~]|\[([^\]]*)\]\([^)]*\)/g, (_m, label) => label ?? '').trim();
+}
+
+/**
+ * Spaltenbreiten nach Inhalt (geschätzt über die Zeichenzahl): kurze Spalten bleiben schmal, lange brechen um,
+ * kein Wort wird mitten im Wort getrennt (bis COL_MAX). Exportiert für Tests.
+ */
+export function tableColumnWidths(table: Tokens.Table, fontSize: number): number[] {
+  const charW = fontSize * 0.56;
+  return table.header.map((h, j) => {
+    let longest = 0;
+    let word = 0;
+    for (const c of [h, ...table.rows.map((r) => r[j]).filter(Boolean)]) {
+      const text = plain(c);
+      longest = Math.max(longest, text.length);
+      for (const w of text.split(/\s+/)) word = Math.max(word, w.length);
+    }
+    // lange Texte auf etwa zwei Zeilen verteilen, aber nie schmaler als das längste Wort
+    const want = Math.max(word, longest > 28 ? Math.ceil(longest / 2) : longest);
+    return Math.round(Math.min(COL_MAX, Math.max(COL_MIN, want * charW * 1.06 /* Kopfzeile fett */ + CELL_PAD_X * 2 + 2)));
+  });
+}
+
+/**
+ * Tabelle, die bei Bedarf seitlich scrollt. Die Hülle übernimmt die Berührung selbst, damit die umgebende
+ * Blase (langes Drücken → Aktionen) das Wischen nicht abfängt. Ist sie breiter als die Blase, zeigen
+ * Scrollbalken und ein Hinweis, dass es weitergeht.
+ */
+function MarkdownTable({ table, ctx }: { table: Tokens.Table; ctx: Ctx }) {
+  const fontSize = ctx.base.fontSize ?? 16;
+  const widths = useMemo(() => tableColumnWidths(table, fontSize), [table, fontSize]);
+  const contentWidth = widths.reduce((a, b) => a + b, 0);
+  const [frame, setFrame] = useState(0);
+  const [atEnd, setAtEnd] = useState(false);
+  const overflows = frame > 0 && contentWidth > frame + 1;
+
+  const cell = (c: Tokens.TableCell, j: number, k: string, header: boolean) => (
+    <View key={k} style={[styles.cell, { width: widths[j], borderColor: ctx.p.border }]}>
+      <Text style={[ctx.base, header && styles.strong, c.align ? { textAlign: c.align } : null]}>
+        {renderInline(c.tokens, ctx, k)}
+      </Text>
+    </View>
+  );
+
+  return (
+    <View
+      style={styles.tableWrap}
+      onStartShouldSetResponder={() => overflows}
+      onResponderTerminationRequest={() => true}
+    >
+      <ScrollView
+        horizontal
+        directionalLockEnabled
+        nestedScrollEnabled
+        persistentScrollbar
+        showsHorizontalScrollIndicator={overflows}
+        scrollEnabled={overflows}
+        scrollEventThrottle={64}
+        onLayout={(e) => setFrame(e.nativeEvent.layout.width)}
+        onScroll={(e) => {
+          const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+          setAtEnd(contentOffset.x + layoutMeasurement.width >= contentSize.width - 8);
+        }}
+        contentContainerStyle={overflows ? styles.tableScrollPad : null}
+      >
+        <View style={[styles.table, { borderColor: ctx.p.border }]}>
+          <View style={[styles.row, { backgroundColor: ctx.p.codeBg }]}>
+            {table.header.map((c, j) => cell(c, j, `h${j}`, true))}
+          </View>
+          {table.rows.map((r, ri) => (
+            <View key={`r${ri}`} style={styles.row}>
+              {table.header.map((_, j) => (r[j] ? cell(r[j], j, `r${ri}-${j}`, false) : null))}
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+      {overflows && !atEnd ? (
+        <Text style={[ctx.theme.font.caption, styles.tableHint, { color: ctx.p.muted }]}>
+          {s.tableScrollHint} →
+        </Text>
+      ) : null}
+    </View>
+  );
 }
 
 const lexCache = new Map<string, Token[]>();
@@ -373,11 +437,13 @@ const styles = StyleSheet.create({
   listMarkerOrdered: { width: 26, fontVariant: ['tabular-nums'] },
   listBody: { flex: 1, gap: 4 },
   hr: { height: StyleSheet.hairlineWidth * 2, marginVertical: 4 },
-  table: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, overflow: 'hidden' },
+  tableWrap: { alignSelf: 'stretch' },
+  tableScrollPad: { paddingBottom: 6 },
+  tableHint: { marginTop: 2, textAlign: 'right' },
+  table: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 6, overflow: 'hidden', alignSelf: 'flex-start' },
   row: { flexDirection: 'row' },
   cell: {
-    width: 150,
-    paddingHorizontal: 8,
+    paddingHorizontal: CELL_PAD_X,
     paddingVertical: 6,
     borderWidth: StyleSheet.hairlineWidth,
     margin: -StyleSheet.hairlineWidth / 2,

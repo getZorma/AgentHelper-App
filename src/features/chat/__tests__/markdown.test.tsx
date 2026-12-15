@@ -3,7 +3,7 @@ import React from 'react';
 
 import { Linking } from 'react-native';
 
-import { lexMarkdown, Markdown, openLink } from '../markdown';
+import { lexMarkdown, Markdown, openLink, tableColumnWidths } from '../markdown';
 
 describe('lexMarkdown', () => {
   it('erkennt Listen, Code, Links, Tabellen und Zitate', () => {
@@ -61,5 +61,30 @@ describe('openLink', () => {
     await openLink('tel:+49123');
     expect(spy.mock.calls.map((c: unknown[]) => c[0])).toEqual(['mailto:it@firma.de', 'tel:+49123']);
     spy.mockRestore();
+  });
+});
+
+describe('Tabellen', () => {
+  const md = [
+    '| Rechnung | Kunde | Betrag | Fällig |',
+    '| - | - | - | - |',
+    '| RE-2026-0004 | Digitalmedix Dienstleistungen GmbH Berlin | 50,00 € | 01.12. |',
+    '| RE-2026-0007 | **Muster** AG | 4.500,00 € | 15.12. |',
+  ].join('\n');
+
+  it('passt Spaltenbreiten an den Inhalt an', () => {
+    const table = lexMarkdown(md).find((t) => t.type === 'table') as any;
+    const [nr, kunde, betrag, faellig] = tableColumnWidths(table, 16);
+    expect(faellig).toBeLessThan(nr);
+    expect(betrag).toBeLessThan(kunde);
+    expect(kunde).toBeLessThanOrEqual(240);
+    for (const w of [nr, kunde, betrag, faellig]) expect(w).toBeGreaterThanOrEqual(64);
+  });
+
+  it('rendert alle Zellen in einem seitlich scrollbaren Bereich', async () => {
+    await render(<Markdown tone="assistant" text={md} />);
+    expect(screen.getByText('RE-2026-0004')).toBeTruthy();
+    expect(screen.getByText('4.500,00 €')).toBeTruthy();
+    expect(screen.getByText('Muster')).toBeTruthy();
   });
 });
