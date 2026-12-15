@@ -13,6 +13,7 @@
 
 require "json"
 require "shellwords"
+require "tmpdir"
 
 opt_out_usage
 default_platform(:android)
@@ -247,6 +248,24 @@ platform :ios do
     # Auf der CI: temporärer Schlüsselbund, damit Xcode dort Zertifikate ablegen kann (lokal ohne Wirkung).
     setup_ci
 
+    # Archivieren braucht ein Entwicklungszertifikat mit privatem Schlüssel. Xcode würde selbst eins anlegen, scheitert
+    # aber auf frischen Runnern („already has an Apple Development signing certificate for this machine, but its
+    # private key is not installed“), weil alle Runner desselben Images als dieselbe Maschine gelten. Deshalb legt
+    # jeder CI-Lauf ein eigenes an, importiert den Schlüssel in den temporären Schlüsselbund und widerruft es am Ende.
+    ci_cert_id = nil
+    cert_dir = nil
+    if is_ci
+      cert_dir = Dir.mktmpdir("agenthelper-cert")
+      get_certificates(
+        development: true,
+        force: true,
+        output_path: cert_dir,
+        keychain_path: File.expand_path("~/Library/Keychains/fastlane_tmp_keychain-db"),
+        keychain_password: ""
+      )
+      ci_cert_id = lane_context[SharedValues::CERT_CERTIFICATE_ID]
+    end
+
     # Automatische Signatur ohne gepflegte Zertifikate: Xcode holt bzw. erzeugt Zertifikat und Profile selbst
     # ('cloud-managed' Distributionszertifikat), authentifiziert über den API-Key. Archiv und Export brauchen
     # beide die Schlüssel-Argumente; gym hängt xcargs auch an den Export an (kein export_xcargs, sonst doppelt →
@@ -263,19 +282,33 @@ platform :ios do
     ].join(" ")
 
     output_dir = File.join(BUILD_DIR, "ios")
-    build_app(
-      workspace: workspace,
-      scheme: scheme,
-      configuration: "Release",
-      export_method: "app-store",
-      export_team_id: team,
-      xcargs: "#{auth} #{settings}",
-      output_directory: output_dir,
-      output_name: "AgentHelper-#{app_version}-#{build_number}",
-      buildlog_path: File.join(output_dir, "logs"),
-      clean: true
-    )
+    begin
+      build_app(
+        workspace: workspace,
+        scheme: scheme,
+        configuration: "Release",
+        export_method: "app-store-connect",
+        export_team_id: team,
+        xcargs: "#{auth} #{settings}",
+        output_directory: output_dir,
+        output_name: "AgentHelper-#{app_version}-#{build_number}",
+        buildlog_path: File.join(output_dir, "logs"),
+        clean: true
+      )
+    ensure
+      revoke_ci_certificate(ci_cert_id) if ci_cert_id
+      FileUtils.rm_rf(cert_dir) if cert_dir
+    end
     lane_context[SharedValues::IPA_OUTPUT_PATH]
+  end
+
+  # Widerruft das nur für diesen Lauf angelegte Entwicklungszertifikat (das IPA ist dann schon signiert bzw. die
+  # Distribution-Signatur kommt aus Apples Cloud). Fehler hier sollen den Release nicht scheitern lassen.
+  def revoke_ci_certificate(id)
+    Spaceship::ConnectAPI::Certificate.get(certificate_id: id).delete!
+    UI.message("Entwicklungszertifikat #{id} dieses Laufs widerrufen.")
+  rescue StandardError => e
+    UI.important("Entwicklungszertifikat #{id} konnte nicht widerrufen werden: #{e.message}")
   end
 
   desc "IPA bauen und zu TestFlight hochladen"

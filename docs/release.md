@@ -274,7 +274,9 @@ setzen, dann `bundle exec fastlane ios build`. Achtung: `prebuild --clean` erzeu
 | `Xcode_26.6.app` nicht gefunden | Runner-Image hat die Version entfernt → `DEVELOPER_DIR` in `ci.yml` und `release.yml` auf eine vorhandene Version ≥ 26.4 setzen ([Liste](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md)). |
 | iOS-Job startet nicht: `The job was not acquired by Runner … capacity constraints` | Kein macOS-Runner frei → später erneut starten oder `MACOS_RUNNER` auf ein anderes Label mit Xcode ≥ 26.4 setzen. |
 | Upload abgelehnt wegen SDK-Version | Apple verlangt ein neueres Xcode/SDK ([Upcoming requirements](https://developer.apple.com/news/upcoming-requirements/)) → Runner/Xcode anheben (z. B. Label `xcode-27`) und prüfen, ob die Expo-Version das unterstützt. |
-| Logs | Artefakt `agenthelper-ios-…` enthält `build/ios/logs/` (xcodebuild-Logs von gym). |
+| `Your account already has an Apple Development signing certificate for this machine, but its private key is not installed` | Tritt auf, wenn Xcode selbst ein Entwicklungszertifikat anlegen will (alle Runner eines Images gelten als dieselbe Maschine). Die Pipeline legt deshalb pro Lauf ein eigenes an (`get_certificates`) und widerruft es am Ende wieder. Kommt die Meldung trotzdem: unter *Certificates* alte „Created via API“-Entwicklungszertifikate prüfen, die zu keinem anderen Projekt gehören. |
+| `Entwicklungszertifikat … konnte nicht widerrufen werden` | Nur eine Warnung, der Release läuft weiter. Das Zertifikat unter *Certificates* von Hand widerrufen (Name „Created via API“, Typ Development, Datum des Laufs). |
+| Logs | Im Job-Log des Schritts „fastlane ios release“ (das Artefakt enthält nur das IPA, keine Logs). |
 
 ---
 
