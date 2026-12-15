@@ -249,7 +249,8 @@ platform :ios do
 
     # Automatische Signatur ohne gepflegte Zertifikate: Xcode holt bzw. erzeugt Zertifikat und Profile selbst
     # ('cloud-managed' Distributionszertifikat), authentifiziert über den API-Key. Archiv und Export brauchen
-    # beide die Schlüssel-Argumente.
+    # beide die Schlüssel-Argumente; gym hängt xcargs auch an den Export an (kein export_xcargs, sonst doppelt →
+    # „option '-authenticationKeyPath' may only be provided once“).
     auth = [
       "-allowProvisioningUpdates",
       "-authenticationKeyPath #{key_path.shellescape}",
@@ -269,7 +270,6 @@ platform :ios do
       export_method: "app-store",
       export_team_id: team,
       xcargs: "#{auth} #{settings}",
-      export_xcargs: auth,
       output_directory: output_dir,
       output_name: "AgentHelper-#{app_version}-#{build_number}",
       buildlog_path: File.join(output_dir, "logs"),
