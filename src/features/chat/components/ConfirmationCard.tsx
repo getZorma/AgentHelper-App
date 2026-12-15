@@ -11,7 +11,7 @@ import { useTheme } from '@/theme';
 
 import { Markdown } from '../markdown';
 import { formatTime } from '../rows';
-import { useChatStore } from '../store';
+import { activeChat, useChatStore } from '../store';
 import { chatStrings as s } from '../strings';
 
 /** Wird true, sobald `expiresAt` erreicht ist (rendert dann von selbst neu). */
@@ -42,11 +42,13 @@ export function ConfirmationCard({ confirmation }: { confirmation: ConfirmationR
     setBusy(decision);
     setError(null);
     if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    // Die Karte steht im offenen Chat – dorthin gehört auch die Antwort, selbst wenn inzwischen gewechselt wurde
+    const chat = activeChat();
     try {
       const r = await api.decideConfirmation(confirmation.id, decision);
       const st = useChatStore.getState();
       st.markDecided(confirmation.id, { settled: r.settled, notice: r.notice });
-      st.mergeMessages(r.replies);
+      st.mergeMessages(chat, r.replies);
       if (r.replies.length) maybeAutoPlay(r.replies, { triggeredByVoice: false });
     } catch (e) {
       setError(e instanceof ApiError && e.kind === 'http' ? e.message : s.confirmationFailed);

@@ -17,13 +17,15 @@
  *
  * Auslöser im Chat: „quelle“/„vpn“ → Antwort mit Quellen · „lösch“/„neustart“ → Bestätigungsanfrage (Text der Antwort =
  * Zusammenfassung, wie beim Server) ·
- * „/agents“, „/agent <name>“, „IT-Support, …“ → Agentenbefehle (Antwort ohne Agent) · „erinner…“ → proaktive Nachricht
+ * „/agents“, „/agent <name>“ → Agentenbefehle (Antwort ohne Agent) · „erinner…“ → proaktive Nachricht
  * nach 5 s · „fehler“ → 500 internal · „lang“ → langer Text · sonst abwechselnd Markdown/Liste/Code/Link/Text.
+ * Wie der Server: Jeder Agent hat seinen eigenen Chat (Feld `agent` an /messages und /audio, ohne = aktueller Agent).
  *
  * Test-Hilfen (ohne Anmeldung, nur Mock):
  *   GET  /__mock/health                      → { ok: true }
  *   POST /__mock/reset                       → alles zurück auf den Startzustand (Tokens, Verlauf, Rate-Limits)
- *   POST /__mock/push { text, email? }       → proaktive Assistenten-Nachricht für einen Nutzer (Standard: Demo-Nutzer)
+ *   POST /__mock/push { text, email?, agent? } → proaktive Assistenten-Nachricht für einen Nutzer (Standard: Demo-Nutzer,
+ *                                              Chat des aktuellen Agenten)
  *   GET  /__mock/reports                     → gemeldete Antworten (POST /messages/:id/report)
  * Zusatzfeld `mockTranscript` bei /audio und /transcribe überschreibt das Transkript (leer: /audio → 422 empty_transcript,
  * /transcribe → 200 { text: "" }).
@@ -80,13 +82,16 @@ type StoredMessage = {
 };
 type ReportRecord = { messageId: string; userId: string; reason: string; text: string; createdAt: string };
 type AudioRecord = { id: string; data: Buffer; mime: string; durationMs: number; kind: 'voice' | 'recording'; transcript: string };
+/** Chat einer Person mit genau einem Agenten. */
 type Conversation = {
   messages: StoredMessage[];
-  agentSlug: string | null;
+  agentSlug: string;
   results: Map<string, { at: number; result: unknown }>;
   inFlight: Set<string>;
   tts: Map<number, Buffer>;
 };
+/** Je Person: zuletzt gewählter Agent (`null` = Standard) und ihre Chats. */
+type UserState = { currentSlug: string | null; chats: Map<string, Conversation> };
 
 export type MockOptions = {
   port?: number;
@@ -294,7 +299,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
   // veränderlicher Zustand
   let nextId = 950;
   let sessions = new Map<string, { user: UserRecord; expiresAt: number }>();
-  let conversations = new Map<string, Conversation>();
+  let conversations = new Map<string, UserState>();
   let confirmations = new Map<string, ConfirmationRecord>();
   let audios = new Map<string, AudioRecord & { userId: string }>();
   let failures = new Map<string, { count: number; blockedUntil: number }>();
@@ -310,14 +315,45 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
   const agentSummary = (a: AgentRecord) => ({ slug: a.slug, name: a.name, description: a.description });
   const agentBySlug = (slug: string | null) => agents.find((a) => a.slug === slug) ?? null;
 
-  function conversationOf(user: UserRecord): Conversation {
-    let conv = conversations.get(user.id);
+  function stateOf(user: UserRecord): UserState {
+    let state = conversations.get(user.id);
+    if (!state) {
+      state = { currentSlug: null, chats: new Map() };
+      conversations.set(user.id, state);
+      // Älterer Verlauf nur im Chat mit dem Standard-Agenten (Pagination testen)
+      seedConversation(chatOf(user, defaultAgent.slug));
+    }
+    return state;
+  }
+
+  const currentAgentOf = (user: UserRecord) => agentBySlug(stateOf(user).currentSlug) ?? defaultAgent;
+
+  /** Chat mit dem Agenten `slug`, ohne Angabe mit dem aktuellen Agenten. */
+  function chatOf(user: UserRecord, slug?: string): Conversation {
+    const state = conversations.get(user.id) ?? stateOf(user);
+    const key = slug ?? currentAgentOf(user).slug;
+    let conv = state.chats.get(key);
     if (!conv) {
-      conv = { messages: [], agentSlug: null, results: new Map(), inFlight: new Set(), tts: new Map() };
-      conversations.set(user.id, conv);
-      seedConversation(conv);
+      conv = { messages: [], agentSlug: key, results: new Map(), inFlight: new Set(), tts: new Map() };
+      state.chats.set(key, conv);
     }
     return conv;
+  }
+
+  /** Chat aus dem Feld `agent` der Anfrage – unbekannter Agent: 404 wie beim Server. */
+  function requestedChat(user: UserRecord, agent: unknown): Conversation {
+    if (agent === undefined || agent === null || agent === '') return chatOf(user);
+    if (typeof agent !== 'string' || !agentBySlug(agent)) throw new HttpError(404, 'Diesen Assistenten gibt es für dich nicht (mehr).', 'not_found');
+    return chatOf(user, agent);
+  }
+
+  /** Nachricht in irgendeinem Chat der Person (Vorlesen, Melden, Bestätigungen). */
+  function findOwnMessage(user: UserRecord, test: (m: StoredMessage) => boolean): { conv: Conversation; message: StoredMessage } | undefined {
+    for (const conv of stateOf(user).chats.values()) {
+      const message = conv.messages.find(test);
+      if (message) return { conv, message };
+    }
+    return undefined;
   }
 
   function addMessage(conv: Conversation, m: Omit<StoredMessage, 'id' | 'createdAt' | 'sources' | 'audioId' | 'confirmationIds'> & Partial<StoredMessage>): StoredMessage {
@@ -379,36 +415,18 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
     const lower = raw.toLowerCase();
     const current = agentBySlug(conv.agentSlug) ?? defaultAgent;
     const asAgent = (a: AgentRecord) => ({ slug: a.slug, name: a.name });
+    const agent = current;
 
     // Befehle: Antwort ohne Agent
     if (lower === '/agents' || lower === '/agent') {
       const list = agents.map((a) => `- **${a.name}** (\`${a.slug}\`) – ${a.description}`).join('\n');
       return [addMessage(conv, { role: 'assistant', agent: null, text: `Diese Agenten kannst du nutzen:\n\n${list}\n\nWechseln mit \`/agent <name>\`. Aktuell: **${current.name}**.` })];
     }
-    const switchMatch = /^\/agent\s+(.+)$/i.exec(raw);
-    if (switchMatch) {
-      const wanted = switchMatch[1].trim().toLowerCase();
-      if (wanted === 'standard' || wanted === 'reset') {
-        conv.agentSlug = null;
-        return [addMessage(conv, { role: 'assistant', agent: null, text: `Okay, ich nutze wieder den Standard-Agenten **${defaultAgent.name}**.` })];
-      }
-      const found = agents.find((a) => a.slug === wanted || a.name.toLowerCase() === wanted);
-      if (!found) {
-        return [addMessage(conv, { role: 'assistant', agent: null, text: `Einen Agenten „${switchMatch[1].trim()}“ kenne ich nicht. Mit \`/agents\` siehst du die Liste.` })];
-      }
-      conv.agentSlug = found.slug;
-      return [addMessage(conv, { role: 'assistant', agent: null, text: `Okay, ab jetzt antwortet **${found.name}**.` })];
+    // Wie beim Server: Im Chat eines Agenten antwortet immer dieser, gewechselt wird über die Agentenwahl
+    if (/^\/agent\s+(.+)$/i.test(raw)) {
+      return [addMessage(conv, { role: 'assistant', agent: null, text: `Hier schreibst du immer mit ${current.name}. Zu einem anderen wechselst du oben über den Namen – jeder hat seinen eigenen Chat.` })];
     }
-    // „IT-Support, …“ wechselt den Agenten und beantwortet den Rest
-    let body = raw;
-    let agent = current;
-    const prefix = agents.find((a) => lower.startsWith(`${a.name.toLowerCase()},`));
-    if (prefix) {
-      conv.agentSlug = prefix.slug;
-      agent = prefix;
-      body = raw.slice(prefix.name.length + 1).trim() || raw;
-    }
-    const bodyLower = body.toLowerCase();
+    const bodyLower = lower;
     const reply = (text: string, extra: Partial<StoredMessage> = {}) => addMessage(conv, { role: 'assistant', agent: asAgent(agent), text, ...extra });
 
     if (bodyLower.includes('fehler')) throw new HttpError(500, 'Es ist ein interner Fehler aufgetreten.', 'internal');
@@ -519,12 +537,16 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
     return { user: session.user, token: match[1].trim() };
   }
 
-  function meBody(user: UserRecord, conv: Conversation) {
-    const current = agentBySlug(conv.agentSlug) ?? defaultAgent;
+  function meBody(user: UserRecord) {
+    const state = stateOf(user);
+    const lastOf = (a: AgentRecord) => {
+      const m = state.chats.get(a.slug)?.messages.at(-1);
+      return m ? { id: String(m.id), role: m.role, text: m.text.slice(0, 200), createdAt: iso(m.createdAt) } : null;
+    };
     return {
       user: publicUser(user),
-      currentAgent: agentSummary(current),
-      agents: agents.map((a) => ({ ...agentSummary(a), personal: a.personal })),
+      currentAgent: agentSummary(currentAgentOf(user)),
+      agents: agents.map((a) => ({ ...agentSummary(a), personal: a.personal, lastMessage: lastOf(a) })),
       features,
     };
   }
@@ -634,7 +656,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
       const email = typeof body.email === 'string' ? body.email.toLowerCase() : users[0].email;
       const user = users.find((u) => u.email === email);
       if (!user) throw new HttpError(404, 'Nutzer nicht gefunden.', 'not_found');
-      const conv = conversationOf(user);
+      const conv = requestedChat(user, body.agent);
       const current = agentBySlug(conv.agentSlug) ?? defaultAgent;
       const m = addMessage(conv, { role: 'assistant', agent: { slug: current.slug, name: current.name }, text: requireString(body, 'text') });
       return sendJson(res, 200, serializeMessage(m));
@@ -680,7 +702,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
 
     // alles Weitere braucht Anmeldung
     const { user, token } = authenticate(req);
-    const conv = conversationOf(user);
+    const state = stateOf(user);
 
     if (rest === '/auth/logout' && method === 'POST') {
       sessions.delete(token);
@@ -688,7 +710,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
       return res.end();
     }
 
-    if (rest === '/me' && method === 'GET') return sendJson(res, 200, meBody(user, conv));
+    if (rest === '/me' && method === 'GET') return sendJson(res, 200, meBody(user));
 
     if (rest === '/agent' && method === 'POST') {
       const body = await readJson(req);
@@ -696,16 +718,17 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
         throw new HttpError(400, 'Das Feld „slug“ fehlt.', 'bad_request');
       }
       if (body.slug === null) {
-        conv.agentSlug = null;
+        state.currentSlug = null;
       } else {
         const found = agentBySlug(body.slug);
         if (!found) throw new HttpError(404, 'Diesen Agenten gibt es nicht.', 'not_found');
-        conv.agentSlug = found.slug;
+        state.currentSlug = found.slug;
       }
-      return sendJson(res, 200, meBody(user, conv));
+      return sendJson(res, 200, meBody(user));
     }
 
     if (rest === '/messages' && method === 'GET') {
+      const conv = requestedChat(user, url.searchParams.get('agent') ?? undefined);
       const before = parseId(url.searchParams.get('before'), 'before');
       const after = parseId(url.searchParams.get('after'), 'after');
       const limitParam = url.searchParams.get('limit');
@@ -733,6 +756,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
       const body = await readJson(req);
       const text = requireString(body, 'text', 20000);
       const clientId = requireString(body, 'clientId');
+      const conv = requestedChat(user, body.agent);
       const result = await runOnce(conv, clientId, async () => {
         await sleep(o.delayMs);
         const userMessage = addMessage(conv, { role: 'user', agent: null, text, clientId });
@@ -745,6 +769,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
     if (rest === '/audio' && method === 'POST') {
       requireSpeech();
       const form = await readForm(req);
+      const conv = requestedChat(user, form.get('agent') ?? undefined);
       const file = validateAudioFile(form);
       const kind = form.get('kind');
       if (kind !== 'voice' && kind !== 'recording') throw new HttpError(400, 'Das Feld „kind“ muss „voice“ oder „recording“ sein.', 'bad_request');
@@ -804,8 +829,10 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
     if (m && (method === 'GET' || method === 'HEAD')) {
       if (!o.speech) throw new HttpError(409, 'Die Sprachausgabe ist auf dem Server nicht eingerichtet.', 'speech_not_configured');
       const id = Number(m[1]);
-      const message = /^\d+$/.test(m[1]) ? conv.messages.find((x) => x.id === id) : undefined;
-      if (!message || message.role !== 'assistant') throw new HttpError(404, 'Die Nachricht wurde nicht gefunden.', 'not_found');
+      const found = /^\d+$/.test(m[1]) ? findOwnMessage(user, (x) => x.id === id) : undefined;
+      const message = found?.message;
+      if (!found || !message || message.role !== 'assistant') throw new HttpError(404, 'Die Nachricht wurde nicht gefunden.', 'not_found');
+      const conv = found.conv;
       let data = conv.tts.get(id);
       if (!data) {
         // ca. 1–6 s, grob proportional zur Textlänge
@@ -821,7 +848,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
       const body = (req.headers['content-type'] ?? '').includes('json') ? await readJson(req) : {};
       const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
       if (reason.length > 1000) throw new HttpError(400, 'Der Grund ist zu lang.', 'bad_request');
-      const message = /^\d+$/.test(m[1]) ? conv.messages.find((x) => x.id === Number(m![1])) : undefined;
+      const message = /^\d+$/.test(m[1]) ? findOwnMessage(user, (x) => x.id === Number(m![1]))?.message : undefined;
       if (!message || message.role !== 'assistant') throw new HttpError(404, 'Diese Antwort gibt es nicht.', 'not_found');
       reports = reports.filter((r) => !(r.messageId === m![1] && r.userId === user.id));
       reports.push({ messageId: m[1], userId: user.id, reason, text: message.text, createdAt: iso(Date.now()) });
@@ -836,7 +863,8 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
       if (decision !== 'approve' && decision !== 'deny') throw new HttpError(400, 'Das Feld „decision“ muss „approve“ oder „deny“ sein.', 'bad_request');
       if (!/^[0-9a-f-]{36}$/i.test(m[1])) throw new HttpError(404, 'Diese Anfrage gibt es nicht (mehr).', 'not_found');
       const record = confirmations.get(m[1]);
-      const owned = record && conv.messages.some((x) => x.confirmationIds.includes(record.id));
+      const owner = record ? findOwnMessage(user, (x) => x.confirmationIds.includes(record.id)) : undefined;
+      const owned = !!owner;
       await sleep(Math.min(o.delayMs, 600));
       // Wie der Server: unbekannte oder fremde Anfrage → 200 mit Hinweis, nichts entschieden.
       if (!record || !owned) return sendJson(res, 200, { notice: 'Diese Anfrage gibt es nicht (mehr).', settled: null, replies: [] });
@@ -848,6 +876,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
         return sendJson(res, 200, { notice: 'Die Anfrage ist abgelaufen – bitte stoß die Aktion noch einmal an.', settled: 'expired', replies: [] });
       }
       record.status = decision === 'approve' ? 'approved' : 'denied';
+      const conv = owner!.conv;
       const current = agentBySlug(conv.agentSlug) ?? defaultAgent;
       const text =
         decision === 'approve'
@@ -917,7 +946,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
       pushCounter += 1;
       for (const user of users) {
         if (!conversations.has(user.id)) continue;
-        const conv = conversationOf(user);
+        const conv = chatOf(user);
         const current = agentBySlug(conv.agentSlug) ?? defaultAgent;
         addMessage(conv, { role: 'assistant', agent: { slug: current.slug, name: current.name }, text: `🔔 **Hinweis ${pushCounter}:** Das ist eine proaktive Nachricht des Mock-Servers.` });
       }

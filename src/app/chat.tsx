@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   StyleSheet,
   Text,
   View,
@@ -27,32 +28,95 @@ import { TypingIndicator } from '@/features/chat/components/TypingIndicator';
 import type { Message } from '@/api/types';
 import { AiNotice, useAiNoticeNeeded } from '@/features/chat/components/AiNotice';
 import { buildRows, type Row } from '@/features/chat/rows';
-import { useChatStore } from '@/features/chat/store';
+import { useActiveChat, useChatStore } from '@/features/chat/store';
 import { chatStrings as s } from '@/features/chat/strings';
 import { ChatToast } from '@/features/chat/toast';
+import { adoptUnseenChats, isUnread, markSeen } from '@/features/chat/unread';
 import { useChatSync, useSendText } from '@/features/chat/useChat';
 import { useMe } from '@/state/me';
+import { usePreferences } from '@/state/preferences';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 
 /** Breite der Chat-Spalte auf Tablet und im Web. */
 const CHAT_MAX_WIDTH = 820;
+/** So oft wird das Profil nachgeladen (Vorschau und „ungelesen“ der anderen Chats). */
+const ME_REFRESH_MS = 60_000;
 
+/**
+ * Jeder Agent hat seinen eigenen Chat. Welcher offen ist, steht im Chat-Store (`active`); beim Start der des zuletzt
+ * gewählten Agenten (`me.currentAgent`). Bis das Profil da ist, wartet der Bildschirm – ohne Profil (Fehler) fragt er
+ * den Server ohne Agenten (dann gilt dort der aktuelle).
+ */
 export default function ChatScreen() {
+  const { me, refresh, error: meError } = useMe();
+  const active = useChatStore((st) => st.active);
+
+  useEffect(() => {
+    if (!me) void refresh();
+  }, [me, refresh]);
+
+  // Offenen Chat festlegen bzw. korrigieren, wenn der Agent nicht mehr zur Auswahl steht
+  useEffect(() => {
+    const { setActive } = useChatStore.getState();
+    if (!me) {
+      if (active === null && meError) setActive('');
+      return;
+    }
+    adoptUnseenChats(me);
+    const fallback = me.currentAgent?.slug ?? '';
+    if (active === null || (active === '' && fallback !== '')) setActive(fallback);
+    else if (active !== '' && !me.agents.some((a) => a.slug === active)) setActive(fallback);
+  }, [me, meError, active]);
+
+  // Profil gelegentlich nachladen: neue Nachrichten in anderen Chats (Erinnerungen), geänderte Agenten
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active' || AppState.currentState == null) void refresh();
+    }, ME_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [refresh]);
+
+  if (active === null) return <ChatShell />;
+  // Eigener Bildschirmzustand je Chat (Scrollposition, Ladeanzeigen): beim Wechsel neu aufbauen
+  return <AgentChat key={active} chat={active} />;
+}
+
+/** Rahmen ohne Verlauf, solange noch nicht feststeht, welcher Chat offen ist. */
+function ChatShell() {
+  const router = useRouter();
+  const { colors } = useTheme();
+  const { me } = useMe();
+  return (
+    <Screen
+      padded={false}
+      edges={['top', 'left', 'right']}
+      maxWidth={CHAT_MAX_WIDTH}
+      header={<ChatHeader me={me} agent={null} topInset={0} onPickAgent={() => {}} onSettings={() => router.push('/settings')} />}
+    >
+      <View style={styles.center}>
+        <ActivityIndicator color={colors.textMuted} />
+      </View>
+    </Screen>
+  );
+}
+
+function AgentChat({ chat }: { chat: string }) {
   const api = useApi();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors, font } = useTheme();
   const { me, refresh } = useMe();
 
-  const messages = useChatStore((st) => st.messages);
-  const pending = useChatStore((st) => st.pending);
-  const notices = useChatStore((st) => st.notices);
-  const hasMore = useChatStore((st) => st.hasMore);
-  const awaiting = useChatStore((st) => st.awaitingReplyAfter);
+  const messages = useActiveChat((c) => c.messages);
+  const pending = useActiveChat((c) => c.pending);
+  const notices = useActiveChat((c) => c.notices);
+  const hasMore = useActiveChat((c) => c.hasMore);
+  const awaiting = useActiveChat((c) => c.awaitingReplyAfter);
 
-  const sync = useChatSync(api);
-  const { send, resend } = useSendText(api);
+  const sync = useChatSync(api, chat);
+  const { send, resend } = useSendText(api, chat);
+  const lastSeen = usePreferences((p) => p.lastSeen);
 
   const listRef = useRef<FlashListRef<Row>>(null);
   const inputRef = useRef<TextInputInstance>(null);
@@ -61,12 +125,17 @@ export default function ChatScreen() {
   const [actionsFor, setActionsFor] = useState<Message | null>(null);
   const aiNotice = useAiNoticeNeeded();
 
+  const agent = me?.agents.find((a) => a.slug === chat) ?? (chat === me?.currentAgent?.slug ? me.currentAgent : null);
+  const otherUnread = !!me && me.agents.some((a) => a.slug !== chat && isUnread(a, me.user.id, lastSeen));
+
+  // Was hier zu sehen ist, gilt als gelesen
+  const lastMessageId = messages.at(-1)?.id;
   useEffect(() => {
-    if (!me) void refresh();
-  }, [me, refresh]);
+    if (me) markSeen(me.user.id, chat, lastMessageId);
+  }, [me, chat, lastMessageId]);
 
   const typing = pending.some((p) => p.status === 'sending') || awaiting !== null;
-  const currentAgentName = me?.currentAgent?.name ?? null;
+  const currentAgentName = agent?.name ?? null;
 
   const rows = useMemo(
     () => buildRows({ messages, pending, notices, typing, typingAgentName: currentAgentName }),
@@ -78,7 +147,6 @@ export default function ChatScreen() {
   // FlashLists eigenes Nachscrollen (autoscrollToBottomThreshold) endet einige Punkte zu früh, daher selbst.
   const atEndRef = useRef(true);
   const autoScrollUntil = useRef(0);
-
   const stickToEnd = useCallback((animated: boolean) => {
     atEndRef.current = true;
     autoScrollUntil.current = Date.now() + 800;
@@ -148,7 +216,7 @@ export default function ChatScreen() {
     if (atEndRef.current) stickToEnd(false);
   }, [stickToEnd]);
 
-  const hasAgent = !!me?.currentAgent;
+  const hasAgent = !!agent;
   const empty = sync.initial === 'idle' && rows.length === 0;
 
   let body: React.ReactNode;
@@ -206,8 +274,13 @@ export default function ChatScreen() {
       header={
         <ChatHeader
           me={me}
+          agent={agent}
+          unreadElsewhere={otherUnread}
           topInset={0}
-          onPickAgent={() => setAgentSheet(true)}
+          onPickAgent={() => {
+            setAgentSheet(true);
+            void refresh();
+          }}
           onSettings={() => router.push('/settings')}
         />
       }
@@ -230,7 +303,7 @@ export default function ChatScreen() {
       <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom }}>
         <Composer onSend={onSend} disabled={!!me && !hasAgent} bottomInset={insets.bottom} inputRef={inputRef} />
       </KeyboardStickyView>
-      <AgentSheet visible={agentSheet} onClose={() => setAgentSheet(false)} />
+      <AgentSheet visible={agentSheet} chat={chat} onClose={() => setAgentSheet(false)} />
       <MessageActions key={actionsFor?.id ?? 'none'} message={actionsFor} onClose={() => setActionsFor(null)} />
       <AiNotice visible={aiNotice.needed} onAccept={aiNotice.accept} />
     </Screen>

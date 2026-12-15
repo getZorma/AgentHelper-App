@@ -26,4 +26,14 @@ describe('usePreferences', () => {
     usePreferences.getState().set({ autoPlayReplies: 'off' });
     expect(usePreferences.getState()).toMatchObject({ playbackRate: 2, autoPlayReplies: 'off' });
   });
+
+  it('lastSeen: nur Nachrichten-IDs, gekappt auf die neuesten Einträge', () => {
+    usePreferences.getState().set({ lastSeen: { 'u:a': '12', 'u:b': 'kaputt', '': '3' } as never });
+    expect(usePreferences.getState().lastSeen).toEqual({ 'u:a': '12' });
+    const many = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`u:${i}`, String(i)]));
+    usePreferences.getState().set({ lastSeen: many });
+    const kept = Object.keys(usePreferences.getState().lastSeen);
+    expect(kept).toHaveLength(200);
+    expect(kept[0]).toBe('u:50');
+  });
 });

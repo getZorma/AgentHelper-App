@@ -1,37 +1,59 @@
 import * as Haptics from 'expo-haptics';
 import { useState } from 'react';
-import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError } from '@/api/client';
 import type { AgentSummary } from '@/api/types';
 import { Button, Icon, IconButton } from '@/components/ui';
 import { useMe, useMeStore } from '@/state/me';
+import { usePreferences } from '@/state/preferences';
 import { useTheme } from '@/theme';
 
-import { useChatStore } from '../store';
+import { getChat, useChatStore, type ChatKey } from '../store';
 import { chatStrings as s } from '../strings';
 import { showToast } from '../toast';
+import { isUnread } from '../unread';
 
-/** Auswahl des Agenten als Blatt von unten. Wechsel wird als Hinweis im Verlauf vermerkt. */
-export function AgentSheet({ visible, onClose }: { visible: boolean; onClose(): void }) {
+/** Vorschau der letzten Nachricht eines Chats: lokal bekannt (offener Chat) oder laut Server. */
+function preview(agent: AgentSummary): string | null {
+  const local = getChat(agent.slug).messages.at(-1);
+  const last = local ?? agent.lastMessage;
+  if (!last) return agent.lastMessage === null ? s.agentNoMessages : null;
+  const text = last.text.replace(/\s+/g, ' ').trim();
+  return last.role === 'user' ? s.agentLastMine(text) : text;
+}
+
+/**
+ * Auswahl des Agenten als Blatt von unten. Jeder Agent hat seinen eigenen Chat: Antippen öffnet ihn sofort; der Server
+ * merkt sich die Wahl (`POST /agent`), damit die App beim nächsten Start dort weitermacht.
+ */
+export function AgentSheet({ visible, chat, onClose }: { visible: boolean; chat: ChatKey; onClose(): void }) {
   const { colors, font, radius } = useTheme();
   const insets = useSafeAreaInsets();
   const { me, setAgent } = useMe();
+  const lastSeen = usePreferences((p) => p.lastSeen);
   const [busy, setBusy] = useState<string | null>(null);
 
-  const choose = async (slug: string | null) => {
+  const choose = (slug: string) => {
     if (busy) return;
-    if (slug !== null && slug === me?.currentAgent?.slug) {
-      onClose();
-      return;
-    }
-    setBusy(slug ?? '__default__');
+    onClose();
+    if (slug === chat) return;
+    if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
+    useChatStore.getState().setActive(slug);
+    // Nur merken – schlägt das fehl, bleibt der Chat trotzdem offen
+    setAgent(slug).catch(() => {});
+  };
+
+  /** „Zurück zur Voreinstellung“: Der Server nennt den Standard-Agenten, dessen Chat öffnet sich. */
+  const chooseDefault = async () => {
+    if (busy) return;
+    setBusy('__default__');
     try {
-      await setAgent(slug);
+      await setAgent(null);
       if (Platform.OS !== 'web') Haptics.selectionAsync().catch(() => {});
-      const name = useMeStore.getState().me?.currentAgent?.name;
-      if (name) useChatStore.getState().addNotice(s.agentSwitched(name));
+      const slug = useMeStore.getState().me?.currentAgent?.slug;
+      if (slug) useChatStore.getState().setActive(slug);
       onClose();
     } catch (e) {
       showToast(e instanceof ApiError && e.kind === 'http' ? e.message : s.agentSwitchFailed);
@@ -64,16 +86,20 @@ export function AgentSheet({ visible, onClose }: { visible: boolean; onClose(): 
           </Text>
           <IconButton icon="close" size="sm" accessibilityLabel={s.close} onPress={onClose} />
         </View>
+        <Text style={[font.caption, { color: colors.textMuted, marginBottom: 8 }]}>{s.agentSheetHint}</Text>
         <ScrollView style={styles.list} contentContainerStyle={{ gap: 6 }}>
           {agents.map((a) => {
-            const current = a.slug === me?.currentAgent?.slug;
+            const current = a.slug === chat;
+            const unread = !current && !!me && isUnread(a, me.user.id, lastSeen);
+            const last = preview(a);
             return (
               <Pressable
                 key={a.slug}
                 testID={`agent-option-${a.slug}`}
                 onPress={() => choose(a.slug)}
                 accessibilityRole="button"
-                accessibilityState={{ selected: current, busy: busy === a.slug }}
+                accessibilityState={{ selected: current }}
+                accessibilityHint={unread ? s.agentUnread : undefined}
                 style={({ pressed }) => [
                   styles.option,
                   {
@@ -101,15 +127,28 @@ export function AgentSheet({ visible, onClose }: { visible: boolean; onClose(): 
                     ) : null}
                   </View>
                   {a.description ? (
-                    <Text style={[font.caption, { color: colors.textMuted }]} numberOfLines={3}>
+                    <Text style={[font.caption, { color: colors.textMuted }]} numberOfLines={2}>
                       {a.description}
                     </Text>
                   ) : null}
+                  {last ? (
+                    <Text
+                      testID={`agent-preview-${a.slug}`}
+                      style={[unread ? font.bodyStrong : font.caption, { color: unread ? colors.text : colors.textMuted }]}
+                      numberOfLines={1}
+                    >
+                      {last}
+                    </Text>
+                  ) : null}
                 </View>
-                {busy === a.slug ? (
-                  <ActivityIndicator color={colors.primaryText} />
-                ) : current ? (
+                {current ? (
                   <Icon name="check" size={20} color="primaryText" />
+                ) : unread ? (
+                  <View
+                    testID={`agent-unread-${a.slug}`}
+                    accessibilityLabel={s.agentUnread}
+                    style={[styles.dot, { backgroundColor: colors.primary }]}
+                  />
                 ) : null}
               </Pressable>
             );
@@ -121,7 +160,7 @@ export function AgentSheet({ visible, onClose }: { visible: boolean; onClose(): 
           size="sm"
           icon="retry"
           loading={busy === '__default__'}
-          onPress={() => choose(null)}
+          onPress={chooseDefault}
           style={styles.defaultButton}
           testID="agent-option-default"
         />
@@ -151,5 +190,6 @@ const styles = StyleSheet.create({
   avatar: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   badge: { borderWidth: 1, paddingHorizontal: 6, overflow: 'hidden' },
+  dot: { width: 10, height: 10, borderRadius: 5 },
   defaultButton: { alignSelf: 'center', marginTop: 8 },
 });

@@ -56,9 +56,9 @@ export type ApiClient = {
   authHeaders(): Record<string, string>;
   me(): Promise<Me>;
   setAgent(slug: string | null): Promise<Me>;
-  listMessages(p?: { before?: string; after?: string; limit?: number }): Promise<MessagesPage>;
-  sendMessage(req: SendMessageRequest, signal?: AbortSignal): Promise<SendResult>;
-  sendAudio(p: { file: UploadFile; kind: AudioKind; clientId: string; durationMs: number; note?: string }, signal?: AbortSignal): Promise<SendResult>;
+  listMessages(p?: { agent?: string; before?: string; after?: string; limit?: number }): Promise<MessagesPage>;
+  sendMessage(req: SendMessageRequest /* { text, clientId, agent? } */, signal?: AbortSignal): Promise<SendResult>;
+  sendAudio(p: { file: UploadFile; kind: AudioKind; clientId: string; durationMs: number; note?: string; agent?: string }, signal?: AbortSignal): Promise<SendResult>;
   transcribe(file: UploadFile, signal?: AbortSignal): Promise<{ text: string }>;
   decideConfirmation(id: string, decision: ConfirmationDecision): Promise<ConfirmationResult>;
   reportMessage(messageId: string, reason?: string): Promise<void>;   // Antwort melden (Google Play, KI-Inhalte)
@@ -76,23 +76,34 @@ Abmelden leert Chat-Store (`useChatStore.reset()`), Profil (`resetMe()`) und Aud
 Der Navigator in `_layout.tsx` rendert erst nach `restore()` – so bleiben direkt aufgerufene Routen (`/settings`, `/record`) erhalten.
 
 `src/state/preferences.ts` – `usePreferences` (zustand, persistiert): `{ autoPlayReplies: 'off' | 'voice' | 'always',
-playbackRate: number, sendOnEnter: boolean, aiNoticeAccepted: string[], set(patch) }`. `voice` = Antworten vorlesen, wenn per
+playbackRate: number, sendOnEnter: boolean, aiNoticeAccepted: string[], lastSeen: Record<string, string>, set(patch) }`. `voice` = Antworten vorlesen, wenn per
 Sprache gefragt. `aiNoticeAccepted`: Server, für die der Hinweis „Deine Daten und die KI“ (Apple 5.1.2(i)) bestätigt wurde.
+`lastSeen`: je Chat (`<user-id>:<agent-slug>`) die zuletzt gesehene Nachrichten-ID – für „ungelesen“ (`features/chat/unread.ts`).
 
-Chat: Langes Drücken auf eine Nachricht öffnet `MessageActions` (Kopieren; bei Antworten „Antwort melden“ → `reportMessage`).
+Chat: **Jeder Agent hat seinen eigenen Chat.** Die Kopfzeile zeigt den Agenten des offenen Chats; die Agentenwahl
+(`AgentSheet`) öffnet einen anderen Chat sofort und merkt sich die Wahl per `POST /agent` (Startchat = `me.currentAgent`).
+Sie zeigt je Agent die letzte Nachricht (`agents[].lastMessage`) und einen Punkt bei neuen Antworten. Der Chat-Bildschirm
+wird je Chat neu aufgebaut (`key`), gepollt wird nur der offene Chat, `/me` etwa minütlich für die anderen.
+Langes Drücken auf eine Nachricht öffnet `MessageActions` (Kopieren; bei Antworten „Antwort melden“ → `reportMessage`).
 Wartende Nachrichten werden nach einem Verbindungsabbruch über `Message.clientId` zugeordnet, nie über den Text.
 
 `src/theme/index.ts` – `useTheme(): { colors, spacing, radius, font, scheme }`; `src/components/ui/index.ts` exportiert
 `Button, IconButton, TextField, Screen, Icon, Text`.
 
-`src/features/chat/store.ts` – `useChatStore` (zustand):
+`src/features/chat/store.ts` – `useChatStore` (zustand), ein Verlauf je Agent (`ChatKey` = Slug, `''` = ohne Agent):
 ```ts
 type PendingItem = { clientId: string; kind: 'text' | 'voice' | 'recording'; text: string; localAudioUri?: string;
   durationMs?: number; status: 'sending' | 'failed'; error?: string; createdAt: string };
-state: { messages: Message[] /* aufsteigend, ohne Duplikate */; pending: PendingItem[]; hasMore: boolean }
-actions: mergeMessages(msgs: Message[]), addPending(p: PendingItem), resolvePending(clientId: string, r: SendResult),
-  failPending(clientId: string, error: string), removePending(clientId: string), reset()
+type ChatData = { messages: Message[] /* aufsteigend, ohne Duplikate */; pending: PendingItem[]; hasMore: boolean;
+  notices; awaitingReplyAfter: string | null; loaded: boolean };
+state: { active: ChatKey | null /* offener Chat */; chats: Record<ChatKey, ChatData>; localAudio; decided }
+actions: setActive(chat), mergeMessages(chat, msgs), addPending(chat, p), setHasMore/setLoaded/addNotice/
+  setAwaitingReplyAfter(chat, …), resolvePending(clientId, r), failPending(clientId, error), retryPending(clientId),
+  removePending(clientId) /* finden den Chat über die clientId */, reset()
+helpers: getChat(chat), activeChat(), chatOfPending(clientId), agentParam(chat), useActiveChat(select)
 ```
+Asynchrones (Senden, Polling, Wiederherstellung) hält den Chat fest, in dem es begann – wechselt die Person
+zwischendurch, landet die Antwort trotzdem im richtigen Chat. Sprachnachrichten/Aufnahmen gehen in den offenen Chat.
 
 `src/features/audio/` exportiert (Chat bindet sie ein):
 - `ComposerMic` – `{ onTranscript(text: string): void; disabled?: boolean }`: Tippen = Diktat (Aufnahme → `/transcribe`

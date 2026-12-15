@@ -1,26 +1,32 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import type { Me } from '@/api/types';
+import type { AgentSummary, Me } from '@/api/types';
 import { Icon, IconButton } from '@/components/ui';
 import { useTheme } from '@/theme';
 
 import { chatStrings as s } from '../strings';
 
-/** Kopfzeile: aktueller Agent (antippen = wechseln) und Einstellungen. */
+/**
+ * Kopfzeile: Agent des offenen Chats (antippen = anderen Chat öffnen) und Einstellungen.
+ * `unreadElsewhere`: In einem anderen Chat wartet eine ungelesene Antwort (Punkt am Pfeil).
+ */
 export function ChatHeader({
   me,
+  agent,
+  unreadElsewhere = false,
   topInset,
   onPickAgent,
   onSettings,
 }: {
   me: Me | null;
+  agent: AgentSummary | null;
+  unreadElsewhere?: boolean;
   topInset: number;
   onPickAgent(): void;
   onSettings(): void;
 }) {
   const { colors, font, radius } = useTheme();
-  const agent = me?.currentAgent ?? null;
-  const name = agent?.name ?? (me ? s.noAgent : s.headerFallback);
+  const name = agent?.name ?? (me ? (me.agents.length ? s.headerFallback : s.noAgent) : s.headerFallback);
   const canPick = (me?.agents.length ?? 0) > 0;
 
   return (
@@ -35,7 +41,7 @@ export function ChatHeader({
         onPress={onPickAgent}
         disabled={!canPick}
         accessibilityRole="button"
-        accessibilityLabel={`${name}. ${s.headerHint}`}
+        accessibilityLabel={`${name}. ${unreadElsewhere ? `${s.unreadElsewhere}. ` : ''}${s.headerHint}`}
         style={({ pressed }) => [
           styles.agentButton,
           { borderRadius: radius.md, backgroundColor: pressed ? colors.surfaceMuted : 'transparent' },
@@ -50,6 +56,9 @@ export function ChatHeader({
               {name}
             </Text>
             {canPick ? <Icon name="chevron-down" size={16} color="textMuted" /> : null}
+            {unreadElsewhere ? (
+              <View testID="chat-unread-elsewhere" style={[styles.dot, { backgroundColor: colors.primary }]} />
+            ) : null}
           </View>
           {agent?.description ? (
             <Text style={[font.caption, { color: colors.textMuted }]} numberOfLines={1}>
@@ -76,4 +85,5 @@ const styles = StyleSheet.create({
   avatar: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   titleBox: { flex: 1 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  dot: { width: 8, height: 8, borderRadius: 4 },
 });

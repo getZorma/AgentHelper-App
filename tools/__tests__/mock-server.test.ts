@@ -272,6 +272,31 @@ describe('Authentifizierung', () => {
 
 // ── /me, /agent ──
 
+describe('Chats je Agent', () => {
+  it('trennt die Verläufe, liefert die letzte Nachricht je Agent und kennt nur echte Agenten', async () => {
+    const token = await loginAs();
+    const own = (await call('/messages?limit=200', { token })).body.messages.length;
+    expect((await call('/messages?agent=it-support', { token })).body).toEqual({ messages: [], hasMore: false });
+    const r = await call('/messages', { method: 'POST', token, json: { text: 'Drucker geht nicht', clientId: 'it-1', agent: 'it-support' } });
+    expect(r.status).toBe(200);
+    expect(r.body.replies[0].agent.slug).toBe('it-support');
+    expect((await call('/messages?agent=it-support', { token })).body.messages.map((m: Json) => m.id)).toEqual([
+      r.body.userMessage.id,
+      r.body.replies[0].id,
+    ]);
+    expect((await call('/messages?limit=200', { token })).body.messages.length).toBe(own);
+    const me = (await call('/me', { token })).body;
+    expect(me.agents.find((a: Json) => a.slug === 'it-support').lastMessage).toMatchObject({ id: r.body.replies[0].id, role: 'assistant' });
+    // Ohne Angabe: Chat des aktuellen Agenten
+    await call('/agent', { method: 'POST', token, json: { slug: 'it-support' } });
+    expect((await call('/messages', { token })).body.messages).toHaveLength(2);
+    const unknown = await call('/messages?agent=gibt-es-nicht', { token });
+    expect([unknown.status, unknown.body.code]).toEqual([404, 'not_found']);
+    // Vorlesen und Melden finden die Antwort in jedem Chat
+    expect((await call(`/messages/${r.body.replies[0].id}/report`, { method: 'POST', token, json: {} })).status).toBe(204);
+  });
+});
+
 describe('GET /me und POST /agent', () => {
   it('liefert Nutzer, aktuellen Agenten, zwei Agenten und Features', async () => {
     const token = await loginAs();
@@ -281,7 +306,7 @@ describe('GET /me und POST /agent', () => {
     expect(r.body.user.email).toBe('demo@zorma.test');
     expect(r.body.agents.map((a: Json) => a.name)).toEqual(['Assistent', 'IT-Support']);
     for (const a of r.body.agents) {
-      expect(Object.keys(a).sort()).toEqual(['description', 'name', 'personal', 'slug']);
+      expect(Object.keys(a).sort()).toEqual(['description', 'lastMessage', 'name', 'personal', 'slug']);
       expect(typeof a.personal).toBe('boolean');
     }
     expect(r.body.currentAgent.slug).toBe('assistent');
@@ -482,19 +507,20 @@ describe('POST /messages', () => {
     }
   });
 
-  it('beantwortet /agents und den Agentenwechsel ohne Agent (agent: null)', async () => {
+  it('beantwortet /agents ohne Agent; /agent wechselt im Agenten-Chat nicht', async () => {
     const token = await loginAs();
     const list = await send(token, '/agents');
     expect(list.body.replies[0].agent).toBeNull();
     expect(list.body.replies[0].text).toContain('IT-Support');
     const sw = await send(token, '/agent it-support');
     expect(sw.body.replies[0].agent).toBeNull();
-    expect((await call('/me', { token })).body.currentAgent.slug).toBe('it-support');
-    const direct = await send(token, 'Assistent, was gibt es Neues?');
+    expect(sw.body.replies[0].text).toContain('eigenen Chat');
+    expect((await call('/me', { token })).body.currentAgent.slug).toBe('assistent');
+    // Anrede eines anderen Agenten beantwortet trotzdem der Agent dieses Chats
+    const direct = await send(token, 'IT-Support, was gibt es Neues?');
     expect(direct.body.replies[0].agent.slug).toBe('assistent');
-    const unknown = await send(token, '/agent gibtsnicht');
-    expect(unknown.body.replies[0].agent).toBeNull();
   });
+
 });
 
 // ── Bestätigungen ──
