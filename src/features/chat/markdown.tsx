@@ -9,6 +9,7 @@ import * as Haptics from 'expo-haptics';
 import * as WebBrowser from 'expo-web-browser';
 import { Lexer, type Token, type Tokens } from 'marked';
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useLayoutState } from '@shopify/flash-list';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
 
 import { useTheme, type Theme } from '@/theme';
@@ -186,7 +187,12 @@ function CodeBlock({ code, lang, ctx }: { code: string; lang?: string; ctx: Ctx 
           </Text>
         </Pressable>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.codeScroll}>
+      <ScrollView
+        horizontal
+        style={styles.hScroll}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.codeScroll}
+      >
         <Text selectable style={[ctx.theme.font.mono, { color: ctx.p.codeText }]}>
           {code}
         </Text>
@@ -335,7 +341,8 @@ function MarkdownTable({ table, ctx }: { table: Tokens.Table; ctx: Ctx }) {
   const fontSize = ctx.base.fontSize ?? 16;
   const widths = useMemo(() => tableColumnWidths(table, fontSize), [table, fontSize]);
   const contentWidth = widths.reduce((a, b) => a + b, 0);
-  const [frame, setFrame] = useState(0);
+  // Ändert die Höhe (Hinweis, Scrollbalken-Abstand): FlashList muss die Zeile neu messen
+  const [frame, setFrame] = useLayoutState(0);
   const [atEnd, setAtEnd] = useState(false);
   const overflows = frame > 0 && contentWidth > frame + 1;
 
@@ -355,6 +362,7 @@ function MarkdownTable({ table, ctx }: { table: Tokens.Table; ctx: Ctx }) {
     >
       <ScrollView
         horizontal
+        style={styles.hScroll}
         directionalLockEnabled
         nestedScrollEnabled
         persistentScrollbar
@@ -429,6 +437,11 @@ const styles = StyleSheet.create({
     paddingTop: 6,
   },
   copyButton: { paddingVertical: 4, paddingLeft: 12 },
+  /**
+   * Seitlich scrollende Flächen (Code, Tabellen) dürfen nicht in die Höhe wachsen: Eine ScrollView hat standardmäßig
+   * `flexGrow: 1` und füllte unter iOS sonst die ganze Höhe der Chatliste – die Blase reichte bis zum Eingabefeld.
+   */
+  hScroll: { flexGrow: 0, flexShrink: 0 },
   codeScroll: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 10 },
   quote: { borderLeftWidth: 3, paddingLeft: 10, gap: 6 },
   list: { gap: 4 },

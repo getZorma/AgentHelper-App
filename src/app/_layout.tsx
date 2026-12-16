@@ -10,6 +10,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { ServerOutdatedGate } from '@/components/ServerOutdatedGate';
 import { de } from '@/i18n/de';
 import { refreshMe } from '@/state/me';
 import { useSession } from '@/state/session';
@@ -121,6 +122,8 @@ export default function RootLayout() {
                   </Stack.Protected>
                 </Stack>
               )}
+              {/* Sperre, solange der Server nicht zur App passt (zu alt bzw. neuer als die App) */}
+              <ServerOutdatedGate />
             </ThemeProvider>
           </QueryClientProvider>
         </KeyboardProvider>

@@ -1,4 +1,15 @@
-import { ApiError, createApiClient, fetchServerInfo, hostOf, isInsecureRemoteUrl, login, normalizeBaseUrl, checkServer } from '../client';
+import {
+  ApiError,
+  checkServer,
+  createApiClient,
+  fetchServerInfo,
+  hostOf,
+  isInsecureRemoteUrl,
+  isServerOutdated,
+  login,
+  normalizeBaseUrl,
+  serverIncompatibility,
+} from '../client';
 
 describe('normalizeBaseUrl', () => {
   it.each([
@@ -317,6 +328,7 @@ describe('checkServer', () => {
     ['fremdes Produkt', { ...info, product: 'Nextcloud' }, 'not_agenthelper'],
     ['andere API-Version', { ...info, apiVersion: 2 }, 'version_mismatch'],
     ['App abgeschaltet', { ...info, appEnabled: false }, 'app_disabled'],
+    ['Server zu alt (ohne Chats je Agent)', { ...info, serverVersion: '0.11.3' }, 'version_mismatch'],
   ])('%s', async (_name, body, reason) => {
     mockFetch(() => respond(200, body));
     expect(await checkServer('http://x.test')).toMatchObject({ ok: false, reason });
@@ -333,5 +345,29 @@ describe('checkServer', () => {
     expect(await checkServer('http://x.test')).toMatchObject({ ok: false, reason: 'not_agenthelper' });
     mockFetch(() => respond(503, { error: 'x' }));
     expect(await checkServer('http://x.test')).toMatchObject({ ok: false, reason: 'unreachable' });
+  });
+});
+
+describe('Server-Version', () => {
+  it.each([
+    ['0.11.9', true],
+    ['v0.11.0', true],
+    ['0.9', true],
+    ['0.12.0', false],
+    ['0.12.1-rc.1', false],
+    ['1.4.0-mock', false],
+    ['1', false],
+    ['dev', false],
+    ['', false],
+    [undefined, false],
+  ])('%s → zu alt: %s', (version, outdated) => {
+    expect(isServerOutdated(version)).toBe(outdated);
+  });
+
+  it('unterscheidet zu alten Server und zu alte App', () => {
+    expect(serverIncompatibility({ apiVersion: 1, serverVersion: '0.12.0' })).toBeNull();
+    expect(serverIncompatibility({ apiVersion: 1, serverVersion: '0.10.1' })).toBe('serverTooOld');
+    expect(serverIncompatibility({ apiVersion: 0, serverVersion: '0.12.0' })).toBe('serverTooOld');
+    expect(serverIncompatibility({ apiVersion: 2, serverVersion: '0.20.0' })).toBe('appTooOld');
   });
 });
