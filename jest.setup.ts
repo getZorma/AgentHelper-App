@@ -107,3 +107,9 @@ jest.mock('react-native-keyboard-controller', () => require('react-native-keyboa
 
 // --- Safe Area ---
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+
+// --- FlashList: in den Tests ohne Liste; useLayoutState verhält sich dann wie useState ---
+jest.mock('@shopify/flash-list', () => {
+  const { useState } = require('react');
+  return { useLayoutState: useState, useRecyclingState: useState };
+});

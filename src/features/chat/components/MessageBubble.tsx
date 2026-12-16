@@ -1,4 +1,5 @@
-import { memo, useState } from 'react';
+import { useLayoutState } from '@shopify/flash-list';
+import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Message, SourceRef } from '@/api/types';
@@ -62,7 +63,8 @@ function SourceChips({ sources }: { sources: SourceRef[] }) {
 function UserAudioBody({ message }: { message: Message }) {
   const { colors, font } = useTheme();
   const localUri = useChatStore((st) => st.localAudio[message.id]);
-  const [open, setOpen] = useState(false);
+  // Auf- und Zuklappen ändert die Höhe der Zeile in der Liste
+  const [open, setOpen] = useLayoutState(false);
   const audio = message.audio!;
   const transcript = audio.transcript?.trim() ?? '';
   // Bei Aufnahmen mit Notiz steht die Notiz in `text`, das Rohtranskript in `audio.transcript`.

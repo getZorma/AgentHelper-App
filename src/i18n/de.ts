@@ -4,6 +4,7 @@
  *
  * Regeln: Buttons sagen, was passiert. Fehler sagen, was los ist und was hilft – ohne Entschuldigung.
  */
+import { MIN_SERVER_VERSION } from '@/api/client';
 import { SERVER_URL_EXAMPLE } from '@/config';
 
 export const de = {
@@ -47,7 +48,7 @@ export const de = {
       notAgentHelper: 'Unter dieser Adresse läuft kein AgentHelper. Frag deine Administration nach der richtigen Adresse.',
       appDisabled: 'Der Zugang per App ist auf diesem Server abgeschaltet. Deine Administration kann ihn im Dashboard einschalten.',
       appTooOld: 'Der Server ist neuer als diese App. Aktualisiere die App und melde dich dann an.',
-      serverTooOld: 'Der Server ist zu alt für diese App. Deine Administration muss ihn aktualisieren.',
+      serverTooOld: `Der Server ist zu alt für diese App. Deine Administration muss ihn auf Version ${MIN_SERVER_VERSION} oder neuer aktualisieren.`,
 
       invalidCredentials: 'E-Mail-Adresse oder Passwort stimmt nicht.',
       rateLimited: 'Zu viele Anmeldeversuche. Warte ein paar Minuten und versuche es dann noch einmal.',
@@ -55,6 +56,17 @@ export const de = {
       timeout: 'Der Server hat zu lange nicht geantwortet. Versuche es gleich noch einmal.',
       unknown: 'Die Anmeldung hat nicht geklappt. Versuche es noch einmal.',
     },
+  },
+
+  /** Sperre, solange der Server nicht zur App passt (angemeldet, nach einem Update der App oder vor einem des Servers). */
+  serverOutdated: {
+    serverTitle: 'Server bitte aktualisieren',
+    serverMessage: (version: string) =>
+      `Dein AgentHelper-Server${version ? ` (Version ${version})` : ''} ist zu alt für diese App. Bitte deine Administration, ihn auf Version ${MIN_SERVER_VERSION} oder neuer zu aktualisieren. Bis dahin kannst du die App nicht nutzen.`,
+    appTitle: 'App bitte aktualisieren',
+    appMessage: 'Dein AgentHelper-Server ist neuer als diese App. Aktualisiere die App im App Store bzw. bei Google Play.',
+    recheck: 'Noch einmal prüfen',
+    logout: 'Abmelden',
   },
 
   settings: {

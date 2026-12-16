@@ -215,6 +215,36 @@ export function fetchServerInfo(baseUrl: string): Promise<ServerInfo> {
   return request<ServerInfo>(apiUrl(normalizeBaseUrl(baseUrl), '/info'));
 }
 
+/**
+ * Älteste Server-Version, mit der diese App richtig arbeitet. Ab 0.12.0 hat jeder Agent seinen eigenen Chat
+ * (`agent` an `/messages`); ältere Server ignorieren das Feld und zeigten in jedem Chat denselben Verlauf.
+ */
+export const MIN_SERVER_VERSION = '0.12.0';
+
+function parseVersion(v: string): number[] | null {
+  const m = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(v.trim());
+  return m ? [Number(m[1]), Number(m[2] ?? 0), Number(m[3] ?? 0)] : null;
+}
+
+/**
+ * Ist der Server älter als {@link MIN_SERVER_VERSION}? Nicht lesbare Versionen (z. B. `dev` bei Entwicklungs-Builds)
+ * gelten als aktuell – die App sperrt nur, was sie sicher als zu alt erkennt.
+ */
+export function isServerOutdated(serverVersion: string | null | undefined, min = MIN_SERVER_VERSION): boolean {
+  const have = typeof serverVersion === 'string' ? parseVersion(serverVersion) : null;
+  const need = parseVersion(min);
+  if (!have || !need) return false;
+  for (let i = 0; i < 3; i++) if (have[i] !== need[i]) return have[i] < need[i];
+  return false;
+}
+
+/** Passt der Server zur App? `serverTooOld`/`appTooOld`, sonst `null`. */
+export function serverIncompatibility(info: Pick<ServerInfo, 'apiVersion' | 'serverVersion'>): 'serverTooOld' | 'appTooOld' | null {
+  if (info.apiVersion > API_VERSION) return 'appTooOld';
+  if (info.apiVersion < API_VERSION || isServerOutdated(info.serverVersion)) return 'serverTooOld';
+  return null;
+}
+
 export type ServerCheck =
   | { ok: true; info: ServerInfo }
   | { ok: false; reason: 'unreachable' | 'not_agenthelper' | 'app_disabled' | 'version_mismatch'; info?: ServerInfo };
@@ -236,7 +266,7 @@ export async function checkServer(baseUrl: string, signal?: AbortSignal): Promis
     return { ok: false, reason: 'unreachable' };
   }
   if (!info || typeof info !== 'object' || info.product !== 'AgentHelper') return { ok: false, reason: 'not_agenthelper' };
-  if (info.apiVersion !== API_VERSION) return { ok: false, reason: 'version_mismatch', info };
+  if (serverIncompatibility(info)) return { ok: false, reason: 'version_mismatch', info };
   if (info.appEnabled === false) return { ok: false, reason: 'app_disabled', info };
   return { ok: true, info };
 }
