@@ -1,0 +1,7 @@
+Neu in 1.2.0: Mehrere Server
+
+- Hinterlege mehrere Server, z. B. „Arbeit“ und „Privat“, und wechsle ohne neues Passwort – über den Server-Knopf oben neben dem Zahnrad.
+- Ein Punkt zeigt neue Antworten auf einem anderen Server.
+- In den Einstellungen unter „Server“ kannst du Server umbenennen, einzeln abmelden oder neu anmelden.
+
+Bitte teste vor allem das Wechseln zwischen Servern und das Hinzufügen eines zweiten Servers. Ohne eigenen Server: „Ohne Server ausprobieren“.

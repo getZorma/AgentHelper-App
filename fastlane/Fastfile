@@ -6,6 +6,8 @@
 #   bundle exec fastlane ios build         # signiertes IPA (build/ios/*.ipa)
 #   bundle exec fastlane ios release       # build + Upload zu TestFlight
 #   bundle exec fastlane ios metadata      # nur Store-Texte aus fastlane/metadata/<sprache>
+#   bundle exec fastlane ios beta          # vorhandenen TestFlight-Build an die öffentliche Beta (externe Gruppe
+#                                          # mit öffentlichem Link) geben und zur Beta-App-Prüfung einreichen
 #
 # Die nativen Projekte entstehen bei jedem Build neu per `npx expo prebuild --clean` (CNG).
 # Version und Build-Nummer liest app.config.ts aus APP_VERSION und APP_BUILD_NUMBER.
@@ -322,6 +324,126 @@ platform :ios do
     )
     metadata if truthy?("UPLOAD_METADATA")
     UI.success("Version #{app_version} (#{build_number}) ist bei TestFlight hochgeladen (Verarbeitung dauert einige Minuten).")
+  end
+
+  # Nicht-leerer Text aus fastlane/metadata/<pfad>.txt (Platzhalter wie <VORNAME> zählen als leer).
+  def metadata_text(path)
+    file = File.join(METADATA_DIR, "#{path}.txt")
+    return "" unless File.file?(file)
+
+    text = File.read(file).strip
+    text.match?(/<[^<>\n]{2,60}>/) ? "" : text
+  end
+
+  # Erst Umgebungsvariable (Secret), dann Datei in fastlane/metadata/review_information.
+  def review_contact(var, file)
+    value = env(var)
+    value.empty? ? metadata_text("review_information/#{file}") : value
+  end
+
+  desc "TestFlight-Build an die öffentliche Beta geben und zur Beta-App-Prüfung einreichen"
+  lane :beta do
+    asc_api_key!
+    version = app_version
+    number = env("APP_BUILD_NUMBER") # leer = neuester Build dieser Version
+    group_name = env("TESTFLIGHT_GROUP").empty? ? "Öffentliche Beta" : env("TESTFLIGHT_GROUP")
+
+    app = Spaceship::ConnectAPI::App.find(APP_ID) || UI.user_error!("App #{APP_ID} nicht in App Store Connect gefunden.")
+
+    # 1. Auf den verarbeiteten Build warten (nach dem Upload dauert das einige Minuten).
+    build = nil
+    deadline = Time.now + 60 * 60
+    loop do
+      filter = { "preReleaseVersion.version" => version }
+      filter["version"] = number unless number.empty?
+      build = app.get_builds(filter: filter, sort: "-uploadedDate", limit: 1, includes: "preReleaseVersion").first
+      state = build&.processing_state
+      break if state == "VALID"
+      UI.user_error!("Build #{version} (#{build.version}) ist ungültig (#{state}).") if %w[FAILED INVALID].include?(state)
+      UI.user_error!("Kein verarbeiteter Build #{version} #{number} nach 60 Minuten.") if Time.now > deadline
+
+      UI.message(build ? "Build #{version} (#{build.version}) wird noch verarbeitet (#{state}) …" : "Build #{version} #{number} noch nicht da …")
+      sleep(60)
+    end
+    UI.message("Build #{version} (#{build.version}) ist verarbeitet.")
+
+    # 2. Externe Gruppe mit öffentlichem Link (anlegen, falls es sie noch nicht gibt).
+    group = app.get_beta_groups(filter: { name: group_name }).find { |g| g.name == group_name }
+    if group.nil?
+      UI.message("Lege externe TestFlight-Gruppe „#{group_name}“ mit öffentlichem Link an …")
+      group = app.create_beta_group(group_name: group_name, is_internal_group: false, public_link_enabled: true,
+                                    public_link_limit: 10_000, public_link_limit_enabled: false)
+    elsif group.is_internal_group
+      UI.user_error!("„#{group_name}“ ist eine interne Gruppe – für die öffentliche Beta wird eine externe gebraucht.")
+    elsif !group.public_link_enabled
+      UI.important("Die Gruppe „#{group_name}“ hat keinen öffentlichen Link – in App Store Connect › TestFlight einschalten.")
+    end
+
+    # 3. Texte für TestFlight und die Beta-App-Prüfung.
+    whats_new = {
+      "de-DE" => { whats_new: metadata_text("testflight/de-DE/whats_new") },
+      "en-US" => { whats_new: metadata_text("testflight/en-US/whats_new") }
+    }.reject { |_, v| v[:whats_new].empty? }
+    UI.user_error!("fastlane/metadata/testflight/<sprache>/whats_new.txt fehlt.") if whats_new.empty?
+
+    app_info = %w[de-DE en-US].to_h do |lang|
+      [lang, {
+        description: metadata_text("#{lang}/description"),
+        feedback_email: review_contact("APP_REVIEW_CONTACT_EMAIL", "email_address"),
+        marketing_url: metadata_text("#{lang}/marketing_url"),
+        privacy_policy_url: metadata_text("#{lang}/privacy_url")
+      }.reject { |_, v| v.empty? }]
+    end
+
+    review_info = {
+      contact_first_name: review_contact("APP_REVIEW_CONTACT_FIRST_NAME", "first_name"),
+      contact_last_name: review_contact("APP_REVIEW_CONTACT_LAST_NAME", "last_name"),
+      contact_email: review_contact("APP_REVIEW_CONTACT_EMAIL", "email_address"),
+      contact_phone: review_contact("APP_REVIEW_CONTACT_PHONE", "phone_number"),
+      notes: env("APP_REVIEW_NOTES").empty? ? metadata_text("review_information/notes") : env("APP_REVIEW_NOTES")
+    }.reject { |_, v| v.empty? }
+    # Die App hat einen Demo-Modus („Ohne Server ausprobieren“) – ein Zugang ist nur nötig, wenn er als Secret gesetzt ist.
+    demo_user = env("APP_REVIEW_DEMO_USER")
+    if demo_user.empty?
+      review_info[:demo_account_required] = false
+    else
+      review_info.merge!(demo_account_required: true, demo_account_name: demo_user,
+                         demo_account_password: env("APP_REVIEW_DEMO_PASSWORD"))
+    end
+    missing = %i[contact_first_name contact_last_name contact_email contact_phone] - review_info.keys
+    unless missing.empty?
+      UI.important("Kontakt für die Beta-App-Prüfung fehlt (#{missing.join(', ')}) – es gilt, was in App Store Connect " \
+                   "hinterlegt ist. Sonst Secrets APP_REVIEW_CONTACT_* setzen (siehe docs/release.md).")
+    end
+
+    # 4. Build der Gruppe zuweisen und zur Beta-App-Prüfung einreichen.
+    upload_to_testflight(
+      app_identifier: APP_ID,
+      distribute_only: true,
+      app_version: version,
+      build_number: build.version,
+      distribute_external: true,
+      groups: [group_name],
+      notify_external_testers: true,
+      submit_beta_review: true,
+      localized_build_info: whats_new,
+      localized_app_info: app_info,
+      beta_app_review_info: review_info,
+      uses_non_exempt_encryption: false
+    )
+
+    link = group.respond_to?(:public_link) ? group.public_link : nil
+    UI.success("Build #{version} (#{build.version}) ist der Gruppe „#{group_name}“ zugewiesen und zur Beta-App-Prüfung eingereicht.")
+    UI.success("Öffentlicher Link (aktiv nach der Freigabe): #{link}") if link
+    summary = ENV["GITHUB_STEP_SUMMARY"].to_s
+    unless summary.empty?
+      File.open(summary, "a") do |f|
+        f.puts("### TestFlight – öffentliche Beta", "", "| | |", "|---|---|",
+               "| Build | #{version} (#{build.version}) |", "| Gruppe | #{group_name} |",
+               "| Status | zur Beta-App-Prüfung eingereicht |")
+        f.puts("| Öffentlicher Link | #{link} |") if link
+      end
+    end
   end
 
   desc "Nur Store-Eintrag aus fastlane/metadata/<sprache> (und ggf. fastlane/screenshots) hochladen"

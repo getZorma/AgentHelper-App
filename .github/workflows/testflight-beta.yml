@@ -1,0 +1,90 @@
+# Öffentliche Beta (TestFlight, externe Tester): einen schon hochgeladenen iOS-Build der externen Gruppe mit
+# öffentlichem Link zuweisen und zur Beta-App-Prüfung von Apple einreichen. Kein Build – den macht release.yml.
+# Nur manuell (Actions → TestFlight-Beta → Run workflow). Einrichtung: docs/release.md
+name: TestFlight-Beta
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version X.Y.Z (wie im Tag, ohne v)"
+        type: string
+        required: true
+      build_number:
+        description: "Build-Nummer (leer = neuester Build dieser Version)"
+        type: string
+        required: false
+      group:
+        description: "Externe TestFlight-Gruppe (wird mit öffentlichem Link angelegt, falls sie fehlt)"
+        type: string
+        default: Öffentliche Beta
+
+concurrency:
+  group: testflight-beta
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  LANG: en_US.UTF-8
+  LC_ALL: en_US.UTF-8
+  FASTLANE_OPT_OUT_USAGE: "YES"
+  FASTLANE_SKIP_UPDATE_CHECK: "1"
+  FASTLANE_HIDE_CHANGELOG: "1"
+  FASTLANE_HIDE_TIMESTAMP: "1"
+
+jobs:
+  beta:
+    name: iOS → TestFlight (öffentliche Beta)
+    runs-on: ubuntu-latest
+    # Secrets liegen in der Umgebung „release“ (wie bei release.yml)
+    environment: release
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Stand liegt auf main
+        run: |
+          git fetch --quiet origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::Nur aus Ständen, die in main enthalten sind."
+            exit 1
+          fi
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true # Ruby-Version aus .ruby-version
+
+      - name: API-Key als Datei ablegen
+        env:
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s\n' "$KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_${KEY_ID}.p8"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/asc/AuthKey_${KEY_ID}.p8" >> "$GITHUB_ENV"
+
+      - name: fastlane ios beta
+        env:
+          APP_VERSION: ${{ inputs.version }}
+          APP_BUILD_NUMBER: ${{ inputs.build_number }}
+          TESTFLIGHT_GROUP: ${{ inputs.group }}
+          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          APP_REVIEW_DEMO_USER: ${{ secrets.APP_REVIEW_DEMO_USER }}
+          APP_REVIEW_DEMO_PASSWORD: ${{ secrets.APP_REVIEW_DEMO_PASSWORD }}
+          APP_REVIEW_NOTES: ${{ secrets.APP_REVIEW_NOTES }}
+          # Kontakt für die Beta-App-Prüfung (optional; sonst gilt, was in App Store Connect steht)
+          APP_REVIEW_CONTACT_FIRST_NAME: ${{ secrets.APP_REVIEW_CONTACT_FIRST_NAME }}
+          APP_REVIEW_CONTACT_LAST_NAME: ${{ secrets.APP_REVIEW_CONTACT_LAST_NAME }}
+          APP_REVIEW_CONTACT_EMAIL: ${{ secrets.APP_REVIEW_CONTACT_EMAIL }}
+          APP_REVIEW_CONTACT_PHONE: ${{ secrets.APP_REVIEW_CONTACT_PHONE }}
+        run: bundle exec fastlane ios beta
+
+      - name: Zugangsdaten löschen
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"

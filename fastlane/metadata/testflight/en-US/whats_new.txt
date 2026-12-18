@@ -1,0 +1,7 @@
+New in 1.2.0: multiple servers
+
+- Add several servers, e.g. "Work" and "Personal", and switch without entering your password again – using the server button at the top next to the gear icon.
+- A dot shows new replies on another server.
+- In Settings under "Server" you can rename servers, sign out of one, or sign in again.
+
+Please focus on switching between servers and adding a second server. No server of your own? Use "Ohne Server ausprobieren" (try without a server).

@@ -216,6 +216,22 @@ Nach dem Lauf:
 - **iOS**: Die Verarbeitung in App Store Connect dauert einige Minuten. Interne Tester bekommen den Build automatisch,
   externe Tester brauchen eine Gruppe und beim ersten Build die Beta-App-Prüfung.
 
+### Öffentliche Beta (TestFlight, externe Tester)
+
+GitHub → *Actions* → *TestFlight-Beta* → *Run workflow* mit `version` (z. B. `1.2.0`), optional `build_number`
+(leer = neuester Build der Version) und `group` (Standard „Öffentliche Beta“). Der Workflow
+([`testflight-beta.yml`](../.github/workflows/testflight-beta.yml), Lane `ios beta`) baut nichts, sondern
+
+1. wartet, bis der von `release.yml` hochgeladene Build verarbeitet ist,
+2. legt die externe Gruppe mit öffentlichem Link an, falls sie fehlt,
+3. setzt „Was testen?“ aus `fastlane/metadata/testflight/<sprache>/whats_new.txt`, Beschreibung, Feedback-Adresse und
+   Prüfhinweise (`review_information/notes.txt` bzw. Secret `APP_REVIEW_NOTES`; Demo-Zugang nicht nötig – Demo-Modus),
+4. weist den Build der Gruppe zu und reicht ihn zur Beta-App-Prüfung ein.
+
+Den öffentlichen Link zeigt die Zusammenfassung des Laufs; er funktioniert, sobald Apple den Build freigegeben hat.
+Kontakt für die Prüfung: Secrets `APP_REVIEW_CONTACT_FIRST_NAME`, `…_LAST_NAME`, `…_EMAIL`, `…_PHONE` (Umgebung `release`);
+fehlen sie, gilt der in App Store Connect hinterlegte Kontakt.
+
 ### Store-Texte
 
 `fastlane/metadata/<sprache>/…` (App Store, deliver) und `fastlane/metadata/android/<sprache>/…` (Google Play, supply).
