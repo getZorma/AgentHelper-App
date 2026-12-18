@@ -373,17 +373,17 @@ platform :ios do
       public_groups = groups.select(&:public_link_enabled)
       candidates = public_groups.empty? ? groups : public_groups
       if candidates.size != 1
-        names = groups.map { |g| "„#{g.name}“#{g.public_link_enabled ? ' (öffentlicher Link)' : ''}" }
+        names = groups.map { |g| "'#{g.name}'#{g.public_link_enabled ? ' (öffentlicher Link)' : ''}" }
         UI.user_error!("Keine eindeutige externe Gruppe – bitte `group` angeben. Vorhanden: #{names.empty? ? 'keine' : names.join(', ')}")
       end
       group = candidates.first
       group_name = group.name
     else
       group = groups.find { |g| g.name == group_name }
-      UI.user_error!("Externe TestFlight-Gruppe „#{group_name}“ nicht gefunden (vorhanden: #{groups.map(&:name).join(', ')}).") if group.nil?
+      UI.user_error!("Externe TestFlight-Gruppe '#{group_name}' nicht gefunden (vorhanden: #{groups.map(&:name).join(', ')}).") if group.nil?
     end
-    UI.message("TestFlight-Gruppe: „#{group_name}“")
-    UI.important("„#{group_name}“ hat keinen öffentlichen Link – in App Store Connect › TestFlight einschalten.") unless group.public_link_enabled
+    UI.message("TestFlight-Gruppe: '#{group_name}'")
+    UI.important("'#{group_name}' hat keinen öffentlichen Link – in App Store Connect › TestFlight einschalten.") unless group.public_link_enabled
 
     # 3. Texte für TestFlight und die Beta-App-Prüfung.
     whats_new = {
@@ -439,7 +439,7 @@ platform :ios do
     )
 
     link = group.respond_to?(:public_link) ? group.public_link : nil
-    UI.success("Build #{version} (#{build.version}) ist der Gruppe „#{group_name}“ zugewiesen und zur Beta-App-Prüfung eingereicht.")
+    UI.success("Build #{version} (#{build.version}) ist der Gruppe '#{group_name}' zugewiesen und zur Beta-App-Prüfung eingereicht.")
     UI.success("Öffentlicher Link (aktiv nach der Freigabe): #{link}") if link
     summary = ENV["GITHUB_STEP_SUMMARY"].to_s
     unless summary.empty?
