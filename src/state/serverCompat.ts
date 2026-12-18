@@ -6,6 +6,7 @@
 import { create } from 'zustand';
 
 import { fetchServerInfo, serverIncompatibility } from '@/api/client';
+import { isDemoBaseUrl } from '@/api/demo/client';
 
 import { useSession } from './session';
 
@@ -23,7 +24,7 @@ let inflight: Promise<void> | null = null;
 /** Server der aktuellen Sitzung prüfen. Wirft nie. */
 export function checkServerCompat(): Promise<void> {
   const { status, baseUrl } = useSession.getState();
-  if (status !== 'signedIn' || !baseUrl) return Promise.resolve();
+  if (status !== 'signedIn' || !baseUrl || isDemoBaseUrl(baseUrl)) return Promise.resolve();
   if (inflight) return inflight;
   useServerCompat.setState({ checking: true });
   const run = (async () => {

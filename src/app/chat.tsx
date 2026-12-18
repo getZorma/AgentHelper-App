@@ -20,6 +20,7 @@ import { Button, IconButton, Screen } from '@/components/ui';
 import { AgentSheet } from '@/features/chat/components/AgentSheet';
 import { ChatHeader } from '@/features/chat/components/ChatHeader';
 import { Composer } from '@/features/chat/components/Composer';
+import { DemoBanner } from '@/features/chat/components/DemoBanner';
 import { EmptyState } from '@/features/chat/components/EmptyState';
 import { MessageActions } from '@/features/chat/components/MessageActions';
 import { MessageBubble } from '@/features/chat/components/MessageBubble';
@@ -35,7 +36,7 @@ import { adoptUnseenChats, isUnread, markSeen } from '@/features/chat/unread';
 import { useChatSync, useSendText } from '@/features/chat/useChat';
 import { useMe } from '@/state/me';
 import { usePreferences } from '@/state/preferences';
-import { useApi } from '@/state/session';
+import { useApi, useIsDemo } from '@/state/session';
 import { useTheme } from '@/theme';
 
 /** Breite der Chat-Spalte auf Tablet und im Web. */
@@ -124,6 +125,7 @@ function AgentChat({ chat }: { chat: string }) {
   const [showJump, setShowJump] = useState(false);
   const [actionsFor, setActionsFor] = useState<Message | null>(null);
   const aiNotice = useAiNoticeNeeded();
+  const demo = useIsDemo();
 
   const agent = me?.agents.find((a) => a.slug === chat) ?? (chat === me?.currentAgent?.slug ? me.currentAgent : null);
   const otherUnread = !!me && me.agents.some((a) => a.slug !== chat && isUnread(a, me.user.id, lastSeen));
@@ -285,6 +287,7 @@ function AgentChat({ chat }: { chat: string }) {
         />
       }
     >
+      {demo ? <DemoBanner onPress={() => router.push('/settings')} /> : null}
       <View style={styles.listWrap}>
         {body}
         <ChatToast />

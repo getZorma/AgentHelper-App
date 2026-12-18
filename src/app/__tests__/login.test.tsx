@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import React from 'react';
 
 import { de } from '@/i18n/de';
-import { useSession } from '@/state/session';
+import { getApi, useSession } from '@/state/session';
 
 import LoginScreen from '../login';
 
@@ -47,6 +47,15 @@ describe('LoginScreen', () => {
       expect(screen.getByTestId(id)).toBeTruthy();
     }
     expect(screen.queryByTestId('login-error')).toBeNull();
+  });
+
+  it('startet den Demo-Modus ohne Server und ohne Netz', async () => {
+    await render(<LoginScreen />);
+    await fireEvent.press(screen.getByTestId('login-demo'));
+    await waitFor(() => expect(useSession.getState().status).toBe('signedIn'));
+    expect(useSession.getState().baseUrl).toBe('demo://agenthelper');
+    expect(urls).toHaveLength(0);
+    expect((getApi() as { demo?: boolean } | null)?.demo).toBe(true);
   });
 
   it('validiert leere Felder, ohne das Netz zu nutzen', async () => {

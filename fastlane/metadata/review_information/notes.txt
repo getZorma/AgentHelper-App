@@ -1,11 +1,17 @@
-AgentHelper is a client app for a company-hosted server ("AgentHelper by Zorma", self-hosted). It has no accounts of its own, no sign-up and no in-app purchases; it only works together with a company's AgentHelper server. Therefore we provide a demo server for review:
+AgentHelper is the mobile client for "AgentHelper by Zorma", a server that companies host themselves. Zorma does not run a public service, so there is no shared server to sign in to. For review (and for anyone who wants to try the app without a server) the app contains a built-in DEMO MODE. No account, server or network connection is needed.
 
-Server address: <DEMO-SERVER-URL, e.g. https://demo.example.com>
-Email: <DEMO-BENUTZER>
-Password: <DEMO-PASSWORT>
+How to test:
+1) Launch the app. On the sign-in screen tap "Ohne Server ausprobieren" (Try without a server) below the "Anmelden" button.
+2) Read and confirm the notice "Deine Daten und die KI" (Your data and the AI) with "Verstanden".
+3) Chat: send e.g. "Wie beantrage ich Urlaub?" (How do I request leave?). The answer shows sources. Tap the speaker icon to have it read aloud.
+4) Microphone: tap it for dictation (text appears in the input field), or hold it to send a voice message.
+5) Tap the agent name at the top to switch to "IT-Support" (each agent has its own chat). Send "Starte den Server app-01 neu" and approve the confirmation card.
+6) Tap the waveform icon for a long recording (pause, note, send). The agent "Protokoll" summarizes it.
+7) Long-press an answer to copy or report it ("Antwort melden").
+8) Settings (gear icon) > "Demo beenden" returns to the sign-in screen.
 
-How to test: 1) Launch the app, enter the server address, email and password. 2) Send a text message in the chat. 3) Tap the microphone for dictation (the text appears in the input field) or hold it to send a voice message. 4) Open the recorder for a longer recording (pause, note, send). 5) Tap the speaker icon on an answer to have it read aloud.
+In demo mode all answers, transcripts and speech are fixed examples bundled with the app. Nothing leaves the device. A bar at the top of the chat marks the demo. With a company server, the same features are powered by that company's server.
 
-Microphone: used only after the user starts a voice message, dictation or recording. Recordings may continue while the screen is locked (UIBackgroundModes: audio) – this is a user-started recording with the standard iOS recording indicator, comparable to a voice recorder app.
+Microphone: used only after the user starts a voice message, dictation or recording. Recordings may continue while the screen is locked (UIBackgroundModes: audio). This is a user-started recording with the standard iOS recording indicator, comparable to a voice recorder app.
 
-Network: the user enters the address of their company's server. HTTPS is the default. Local network access (NSAllowsLocalNetworking, local network prompt) is needed because many companies run the server on their internal network. The app has no tracking, no ads, no analytics and no third-party services; data goes only to the server the user entered.
+Network: with a real server, the user enters the address of their company's server. HTTPS is the default. Local network access (NSAllowsLocalNetworking, local network prompt) is needed because many companies run the server on their internal network. The app has no tracking, no ads, no analytics and no third-party services. Data goes only to the server the user entered.

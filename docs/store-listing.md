@@ -74,7 +74,7 @@ Datentypen (jeweils **erhoben, nicht weitergegeben, nicht optional**, Zweck: **A
   die Meldungen sollen in Filterung und Moderation einfließen. **Umgesetzt:** Antwort gedrückt halten → „Antwort melden“ (optional mit Grund) →
   `POST /api/app/v1/messages/:id/report`. Die Meldung landet beim Betreiber des Servers im Dashboard unter *Sprache & App › Gemeldete Antworten* (mit Antwort und Frage),
   der Anweisungen und Wissen der Agenten anpasst. Im Play-Fragebogen „Generative KI“ angeben: Inhalte werden vom Unternehmensserver erzeugt, Meldung in der App vorhanden.
-- **Zugriff auf die App**: Die App funktioniert nur mit einem Server; Play verlangt dafür **Zugangsdaten für das Review** (App-Zugriff → Zugangsdaten angeben, Demo-Server, siehe Abschnitt 6).
+- **Zugriff auf die App**: Die App funktioniert nur mit einem Server; Play verlangt dafür eine Anleitung für das Review (App-Zugriff → „Ohne Server ausprobieren“, eingebauter Demo-Modus, siehe Abschnitt 6).
 
 ## 4. Apple – „App-Datenschutz“ (Privacy Nutrition Label)
 
@@ -120,21 +120,30 @@ Dafür gibt es einen Schalter: Beim Bauen `IOS_ALLOW_ARBITRARY_LOADS=1` setzen (
 **Entscheidung offen (für den Nutzer):** Standard-Build ohne `ARBITRARY_LOADS` einreichen (empfohlen, risikoärmer; `http` nur im lokalen Netz) oder mit. Android: `usesCleartextTraffic=true`
 (über `expo-build-properties`), da Android 9+ Klartext sonst für alle Adressen blockiert; Play verlangt dafür keine Begründung.
 
-## 6. Hinweise für das App-Review (Demo-Server nötig)
+## 6. Hinweise für das App-Review (Demo-Modus)
 
-Die App funktioniert **nur** mit einem AgentHelper-Server. Apple (Richtlinie 2.1) verlangt Demo-Zugang und einen **laufenden Backend-Dienst** während des Reviews; ohne gibt es eine Ablehnung.
-Zu liefern (**offen – vom Nutzer**):
+Die App braucht im Alltag einen AgentHelper-Server, den das Unternehmen selbst betreibt. Zorma bietet keinen öffentlichen
+Server an. Apple (Richtlinie 2.1) und Google („App-Zugriff“) verlangen für die Prüfung aber entweder einen Demo-Zugang
+**oder einen vollwertigen Demo-Modus**. Deshalb hat die App einen **eingebauten Demo-Modus**:
 
-1. Öffentlich per HTTPS erreichbarer **Demo-Server** (`<DEMO-SERVER-URL>`), mindestens für die Dauer des Reviews (Tage bis Wochen) verfügbar, mit Sprachmodell **und** Spracherkennung/-ausgabe konfiguriert
-   (sonst funktionieren Diktat/Vorlesen nicht: `speech_not_configured`).
-2. **Demo-Benutzer + Passwort** (`<DEMO-BENUTZER>`, `<DEMO-PASSWORT>`), mit freigeschalteten Beispiel-Assistenten und Beispiel-Wissen; keine echten Firmendaten.
-3. Kontaktperson fürs Review (Name, Telefon, E-Mail) für `fastlane/metadata/review_information/`.
+- Einstieg: Login-Bildschirm → **„Ohne Server ausprobieren“** (`login-demo`). Kein Konto, kein Server, kein Netz.
+- Drei Beispiel-Agenten der erfundenen „Musterfirma“ (Assistent, IT-Support mit Bestätigung, Protokoll für Aufnahmen),
+  feste Beispielantworten mit Quellen, Diktat/Sprachnachricht/Aufnahme mit festen Beispiel-Transkripten.
+- Vorlesen mit mitgelieferten Sprachdateien (`assets/demo/*.mp3`, erzeugt mit `node tools/generate-demo-speech.ts`).
+- Eine Leiste im Chat kennzeichnet die Demo; Einstellungen → „Demo beenden“ führt zurück zum Login.
+- Code: `src/api/demo/` (ein `ApiClient`, der nur im Speicher arbeitet), Sitzung über `useSession.startDemo()`.
+
+Für die Prüfung:
+
+1. **App Store Connect → TestFlight → Testinformationen** (Beta-App-Review) bzw. **App-Prüfung** beim Release:
+   „Anmeldung erforderlich“ **aus**, Hinweise = Text aus `fastlane/metadata/review_information/notes.txt`.
+2. **Play Console → App-Inhalte → App-Zugriff**: „Alle oder einige Funktionen sind eingeschränkt“ → Anleitung ohne
+   Zugangsdaten: „Auf dem Anmeldebildschirm ‚Ohne Server ausprobieren‘ antippen“.
+3. Kontaktperson fürs Review (Name, Telefon, E-Mail) in `fastlane/metadata/review_information/`.
 4. Demo-Video (Play, Foreground-Service) – Abschnitt 3.
 
-`fastlane/metadata/review_information/*` enthält **Platzhalter** (`<…>`). Die CI darf Metadaten erst hochladen, wenn diese ersetzt sind
-(z. B. aus Secrets beim Schreiben der Dateien) – sonst lehnt Apple ab.
-
-Review-Notiz (englisch, in `notes.txt`): beschreibt Zweck, Demo-Zugang, Testschritte, Mikrofon-/Hintergrundaufnahme und Netzwerk. Zusätzlich für Android-Review: Zugangsdaten unter „App-Zugriff“.
+Ein eigener Demo-Server ist damit nicht nötig. Wer trotzdem einen angeben will, kann über die Secrets
+`APP_REVIEW_DEMO_USER`, `APP_REVIEW_DEMO_PASSWORD` und `APP_REVIEW_NOTES` Zugangsdaten mitgeben.
 
 ## 7. Export-Compliance (Verschlüsselung)
 
@@ -146,7 +155,7 @@ Review-Notiz (englisch, in `notes.txt`): beschreibt Zweck, Demo-Zugang, Testschr
 
 ## 8. Screenshot-Plan
 
-Gleiche Inhalte für Deutsch und Englisch (Demo-Daten, Demo-Server oder Mock-Server `npm run mock-server`; Hell-Modus, optional ein Dunkel-Screenshot). Keine echten Namen/Firmendaten; Statusleiste sauber (9:41, volle Akku-/Empfangsanzeige).
+Gleiche Inhalte für Deutsch und Englisch (Demo-Modus der App oder Mock-Server `npm run mock-server`; Hell-Modus, optional ein Dunkel-Screenshot). Keine echten Namen/Firmendaten; Statusleiste sauber (9:41, volle Akku-/Empfangsanzeige).
 
 | # | Screen | Zeigt | Kurzer Titel (DE / EN) |
 | --- | --- | --- | --- |
@@ -176,7 +185,7 @@ Quellen: [Apple Screenshot-Spezifikationen](https://developer.apple.com/help/app
 
 - Anschrift/Kontakt Anbieter (Datenschutzerklärung, Play-Kontakt), Support-E-Mail.
 - URLs bestätigen: Datenschutz, Support, Marketing (Repo `getZorma/AgentHelper-App` / GitHub-Pages müssen existieren).
-- Demo-Server + Demo-Zugang + Review-Kontaktperson + Play-Demo-Video.
+- Review-Kontaktperson + Play-Demo-Video (Prüfzugang: eingebauter Demo-Modus, Abschnitt 6).
 - Entscheidung ATS: Standard (nur lokales Netz für `http`) oder `IOS_ALLOW_ARBITRARY_LOADS=1`.
 - Play-Datensicherheit: Antwort „verschlüsselt bei Übertragung“ trotz optionalem `http`.
 - ~~Play-Richtlinie Generative KI: Melde-Funktion für KI-Inhalte~~ – umgesetzt (Abschnitt 3).

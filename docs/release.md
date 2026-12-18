@@ -94,7 +94,7 @@ Exportverschlüsselung: `ITSAppUsesNonExemptEncryption = false` steht in `app.co
 2. **App anlegen**: *Alle Apps* → *App erstellen* → Name „AgentHelper“, Standardsprache Deutsch, App, kostenlos,
    Erklärungen bestätigen. Der Paketname wird mit dem ersten Upload festgelegt (`com.zorma.agenthelper`).
 3. **App-Inhalte** ausfüllen (*Richtlinie → App-Inhalte*): Datenschutzerklärung, Datensicherheit, Zielgruppe,
-   Inhaltseinstufung, Werbe-ID (nein), **App-Zugriff** (Demo-Server + Demo-Zugang für die Prüfung) und die
+   Inhaltseinstufung, Werbe-ID (nein), **App-Zugriff** (Anleitung: „Ohne Server ausprobieren“ – eingebauter Demo-Modus, siehe `store-listing.md` Abschnitt 6) und die
    Erklärung zum **Foreground-Service „Mikrofon“** (Aufnahme im Hintergrund). Zielplattform: Expo SDK 58 nutzt
    targetSdk 36 – das erfüllt die aktuelle Vorgabe (Android 16 / API 36,
    [Target-API-Regeln](https://support.google.com/googleplay/android-developer/answer/11926878)).
@@ -159,7 +159,7 @@ Jobs des Release-Workflows laufen in dieser Umgebung; CI und Pull Requests sehen
 | `APPLE_TEAM_ID` | iOS | developer.apple.com → Membership details |
 | `APP_REVIEW_DEMO_USER` | optional (iOS-Store-Texte) | Demo-Zugang für die App-Prüfung |
 | `APP_REVIEW_DEMO_PASSWORD` | optional (iOS-Store-Texte) | dito – gehört nicht ins öffentliche Repo |
-| `APP_REVIEW_NOTES` | optional (iOS-Store-Texte) | Prüfhinweise inkl. Demo-Server-Adresse (ersetzt `review_information/notes.txt`) |
+| `APP_REVIEW_NOTES` | optional (iOS-Store-Texte) | Prüfhinweise (ersetzt `review_information/notes.txt`; Standard: Anleitung für den Demo-Modus) |
 
 Fehlt ein Pflicht-Secret, bricht der Job **Vorbereitung** sofort ab und listet die fehlenden Namen auf
 (Annotation + Job-Zusammenfassung) – es wird nichts gebaut.

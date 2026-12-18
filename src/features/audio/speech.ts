@@ -3,9 +3,11 @@
  * Wiedergabe-Manager abspielen. Dazu `maybeAutoPlay` für das automatische Vorlesen nach Einstellung.
  */
 import { fetch as expoFetch } from 'expo/fetch';
+import type { AudioSource } from 'expo-audio';
 import { AppState, Platform } from 'react-native';
 
 import { ApiError, type ApiClient } from '@/api/client';
+import { isDemoClient } from '@/api/demo/client';
 import type { ApiErrorBody, Message } from '@/api/types';
 import { getApi } from '@/state/session';
 import { useMeStore } from '@/state/me';
@@ -92,13 +94,23 @@ export function loadSpeech(api: ApiClient, messageId: string): Promise<string> {
   return p;
 }
 
+/** Quelle für die Wiedergabe – im Demo-Modus die mitgelieferte Sprachdatei, sonst die geladene Datei vom Server. */
+async function speechSource(api: ApiClient, messageId: string): Promise<AudioSource> {
+  if (isDemoClient(api)) {
+    const asset = api.speechAsset(messageId);
+    if (asset == null) throw new ApiError(s.speakFailed, 404, 'not_found');
+    return asset;
+  }
+  return { uri: await loadSpeech(api, messageId) };
+}
+
 /** Antwort vorlesen. Löst mit dem Ende der Wiedergabe auf. */
 export function speakMessage(messageId: string, api: ApiClient | null = getApi()): Promise<PlayOutcome> {
   if (!api) return Promise.resolve('error');
   autoplayRun++;
   return play({
     key: speechKey(messageId),
-    source: async () => ({ uri: await loadSpeech(api, messageId) }),
+    source: () => speechSource(api, messageId),
     rate: usePreferences.getState().playbackRate,
     playbackError: s.speakFailed,
   });
@@ -140,7 +152,7 @@ export function maybeAutoPlay(replies: Message[], o: { triggeredByVoice: boolean
       const key = speechKey(id);
       const outcome = await play({
         key,
-        source: async () => ({ uri: await loadSpeech(api, id) }),
+        source: () => speechSource(api, id),
         rate: usePreferences.getState().playbackRate,
         playbackError: s.speakFailed,
       });

@@ -1,0 +1,9 @@
+# GitHub Pages (Quelle: Branch main, Ordner /docs). Veröffentlicht werden nur die öffentlichen Seiten der App:
+# index, datenschutz, hilfe. Interne Doku bleibt draußen.
+title: AgentHelper by Zorma
+lang: de
+theme: jekyll-theme-primer
+exclude:
+  - api-contract.md
+  - release.md
+  - store-listing.md

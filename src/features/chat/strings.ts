@@ -57,6 +57,11 @@ export const chatStrings = {
   aiNoticeTitle: 'Deine Daten und die KI',
   aiNoticeIntro: (host: string) =>
     `Was du schreibst, sprichst oder aufnimmst, geht an den AgentHelper-Server deines Unternehmens${host ? ` (${host})` : ''}.`,
+  demoBanner: 'Demo-Modus: Die Antworten sind Beispiele.',
+  demoBannerAction: 'Beenden',
+  demoBannerHint: 'Öffnet die Einstellungen, dort kannst du die Demo beenden.',
+  aiNoticeIntroDemo:
+    'Im Demo-Modus bleibt alles auf deinem Gerät: Die Antworten sind feste Beispiele. Mit dem AgentHelper-Server deines Unternehmens gilt:',
   aiNoticePoints: [
     'Dort beantworten KI-Modelle deine Nachrichten. Sprachnachrichten und Aufnahmen werden dafür in Text umgewandelt, Antworten auf Wunsch vorgelesen.',
     'Je nach Einrichtung nutzt der Server dafür KI-Dienste anderer Anbieter. Welche das sind, sagt dir deine Administration.',

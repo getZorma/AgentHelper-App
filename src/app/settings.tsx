@@ -12,7 +12,7 @@ import { AiNotice } from '@/features/chat/components/AiNotice';
 import { de, formatNumber } from '@/i18n/de';
 import { useMe } from '@/state/me';
 import { PLAYBACK_RATES, usePreferences, type AutoPlayReplies } from '@/state/preferences';
-import { useSession } from '@/state/session';
+import { useIsDemo, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 
 const t = de.settings;
@@ -42,6 +42,7 @@ export default function SettingsScreen() {
   const sessionUser = useSession((s) => s.user);
   const baseUrl = useSession((s) => s.baseUrl);
   const signOut = useSession((s) => s.signOut);
+  const demo = useIsDemo();
   const { me, refresh } = useMe();
 
   const autoPlayReplies = usePreferences((s) => s.autoPlayReplies);
@@ -121,7 +122,7 @@ export default function SettingsScreen() {
             </View>
           </View>
           <Divider />
-          <ValueRow label={t.server} value={server || hostOf(baseUrl ?? '')} testID="settings-server" />
+          <ValueRow label={t.server} value={demo ? t.demoServer : server || hostOf(baseUrl ?? '')} testID="settings-server" />
         </Group>
       </Section>
 
@@ -219,17 +220,17 @@ export default function SettingsScreen() {
         </Group>
       </Section>
 
-      <Button testID="settings-logout" title={t.logout} icon="logout" variant="danger" block onPress={() => setConfirmLogout(true)} />
+      <Button testID="settings-logout" title={demo ? t.demoEnd : t.logout} icon="logout" variant="danger" block onPress={() => setConfirmLogout(true)} />
 
       <AiNotice visible={aiNotice} mode="view" onAccept={() => setAiNotice(false)} />
 
       <ConfirmDialog
         testID="settings-logout-dialog"
         visible={confirmLogout}
-        title={t.logoutTitle}
-        message={t.logoutMessage}
-        confirmLabel={t.logout}
-        cancelLabel={t.logoutCancel}
+        title={demo ? t.demoEndTitle : t.logoutTitle}
+        message={demo ? t.demoEndMessage : t.logoutMessage}
+        confirmLabel={demo ? t.demoEnd : t.logout}
+        cancelLabel={demo ? t.demoEndCancel : t.logoutCancel}
         destructive
         busy={loggingOut}
         onConfirm={() => void logout()}

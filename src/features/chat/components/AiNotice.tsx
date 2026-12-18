@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { Modal, ScrollView, StyleSheet, View } from 'react-native';
 
 import { hostOf } from '@/api/client';
+import { isDemoBaseUrl } from '@/api/demo/client';
 import { Button, Icon, openExternal, Text } from '@/components/ui';
 import { PRIVACY_URL } from '@/config';
 import { usePreferences, usePreferencesHydrated } from '@/state/preferences';
@@ -58,7 +59,7 @@ export function AiNotice({ visible, onAccept, mode = 'accept' }: { visible: bool
             <Text variant="title" accessibilityRole="header">
               {s.aiNoticeTitle}
             </Text>
-            <Text>{s.aiNoticeIntro(host)}</Text>
+            <Text>{isDemoBaseUrl(baseUrl) ? s.aiNoticeIntroDemo : s.aiNoticeIntro(host)}</Text>
             {s.aiNoticePoints.map((p) => (
               <View key={p} style={styles.point}>
                 <View style={[styles.dot, { backgroundColor: colors.primaryText }]} />

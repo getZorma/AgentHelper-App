@@ -2,7 +2,7 @@
 
 Mobile-App (iOS, Android; Web nur für Tests) für **AgentHelper by Zorma** (Server: Repo `getZorma/AgenticSupport`,
 lokal `/home/agent/.t3/projects/zorma-agents`). Die App ist ein **Kanal**, keine Verwaltung: Anmeldung mit Base-URL,
-Benutzername, Passwort – danach Chat, Sprachnachrichten, Audioaufnahmen, Diktat und Vorlesen. Alle KI-Funktionen
+Benutzername, Passwort (oder „Ohne Server ausprobieren“ = Demo-Modus) – danach Chat, Sprachnachrichten, Audioaufnahmen, Diktat und Vorlesen. Alle KI-Funktionen
 (Agenten, Spracherkennung, Sprachausgabe) laufen auf dem Server; in der App gibt es keine KI-Konfiguration.
 
 - Schnittstelle: [docs/api-contract.md](docs/api-contract.md), Typen in `src/api/types.ts`.
@@ -33,6 +33,8 @@ Native Einstellungen nur über `app.config.ts` und Config-Plugins.
 ```
 src/app/                 Routen (expo-router): _layout, index (Weiche), login, chat, record (Modal), settings
 src/api/                 types.ts (Vertrag), client.ts (HTTP-Client)
+src/api/demo/            Demo-Modus: client.ts (ApiClient nur im Speicher), content.ts (Agenten, Beispielantworten),
+                         speech.ts (generiert: Sprachdateien assets/demo/*.mp3 – `node tools/generate-demo-speech.ts`)
 src/state/               session.ts (Anmeldung, Token in SecureStore), preferences.ts (lokale Einstellungen)
 src/theme/               Farben, Abstände, Typografie; useTheme()
 src/components/ui/       Grundbausteine (Button, IconButton, TextField, Screen, Icon …)
@@ -71,7 +73,9 @@ export function mayHaveArrived(e: unknown): boolean   // Fehler ohne endgültige
 ```
 
 `src/state/session.ts` – `useSession` (zustand): `{ status: 'loading' | 'signedOut' | 'signedIn', baseUrl, user, token,
-restore(), signIn(baseUrl, username, password), signOut() }`; Hook `useApi(): ApiClient` (nur wenn angemeldet).
+restore(), signIn(baseUrl, username, password), startDemo(), signOut() }`; Hook `useApi(): ApiClient` (nur wenn angemeldet),
+`useIsDemo()`. Demo-Modus = Sitzung mit `baseUrl` `demo://agenthelper`; `getApi()` liefert dann `createDemoClient()`
+(kein Netz, keine Server-Prüfung; Vorlesen über `speechAsset()`). Für die App-Prüfung (Apple 2.1, Play „App-Zugriff“).
 Abmelden leert Chat-Store (`useChatStore.reset()`), Profil (`resetMe()`) und Audiodateien (`clearAudioCache()`).
 Der Navigator in `_layout.tsx` rendert erst nach `restore()` – so bleiben direkt aufgerufene Routen (`/settings`, `/record`) erhalten.
 

@@ -68,6 +68,7 @@ function loginProblem(e: unknown): string {
 export default function LoginScreen() {
   const { colors, spacing, radius } = useTheme();
   const signIn = useSession((s) => s.signIn);
+  const startDemo = useSession((s) => s.startDemo);
   const expired = useSession((s) => s.signedOutReason === 'expired');
 
   const [server, setServer] = useState('');
@@ -316,6 +317,27 @@ export default function LoginScreen() {
           </Notice>
         ) : null}
         <Button testID="login-submit" title={t.submit} onPress={() => void submit()} loading={submitting} block />
+      </View>
+
+      <View style={{ marginTop: spacing.xl, gap: spacing.sm }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+          <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+          <Text variant="caption" color="textSubtle">
+            {t.demoOr}
+          </Text>
+          <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+        </View>
+        <Button
+          testID="login-demo"
+          title={t.demo}
+          variant="secondary"
+          onPress={() => void startDemo()}
+          disabled={submitting}
+          block
+        />
+        <Text variant="caption" color="textSubtle" style={{ textAlign: 'center' }}>
+          {t.demoHint}
+        </Text>
       </View>
 
       <View style={{ flexGrow: 1, minHeight: spacing.xxl }} />
