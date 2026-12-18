@@ -9,6 +9,7 @@ import { Platform } from 'react-native';
 import { create } from 'zustand';
 
 import { ApiError, type ApiClient, createApiClient, login, normalizeBaseUrl } from '@/api/client';
+import { createDemoClient, DEMO_BASE_URL, DEMO_TOKEN, DEMO_USER, isDemoBaseUrl } from '@/api/demo/client';
 import type { Platform as ApiPlatform, User } from '@/api/types';
 import { clearAudioCache } from '@/features/audio';
 import { useChatStore } from '@/features/chat/store';
@@ -36,6 +37,8 @@ export type SessionState = {
   restore(): Promise<void>;
   /** Anmelden. Wirft `ApiError` (z. B. `invalid_credentials`, `rate_limited`, `app_disabled`). */
   signIn(baseUrl: string, username: string, password: string): Promise<void>;
+  /** Demo-Modus starten: Beispiel-Assistenten auf dem Gerät, ohne Server (siehe `api/demo`). */
+  startDemo(): Promise<void>;
   /** Abmelden: Sitzung auf dem Server widerrufen, Token löschen, Chat-Zustand leeren. */
   signOut(): Promise<void>;
   /** Den Hinweis „Sitzung abgelaufen“ ausblenden. */
@@ -183,13 +186,25 @@ export const useSession = create<SessionState>()((set, get) => ({
     set({ status: 'signedIn', baseUrl: url, user: res.user, token: res.token, signedOutReason: null });
   },
 
+  async startDemo() {
+    resetChat();
+    // Jede Demo beginnt mit leerem Verlauf – nicht den Client einer früheren Demo weiterverwenden.
+    cached = null;
+    try {
+      await writeSession({ baseUrl: DEMO_BASE_URL, token: DEMO_TOKEN, user: DEMO_USER });
+    } catch {
+      // Dann gilt die Demo bis zum Beenden der App.
+    }
+    set({ status: 'signedIn', baseUrl: DEMO_BASE_URL, user: DEMO_USER, token: DEMO_TOKEN, signedOutReason: null });
+  },
+
   async signOut() {
     const { baseUrl, token } = get();
     // Erst lokal abmelden (sofortige Reaktion), dann die Sitzung auf dem Server widerrufen.
     set({ status: 'signedOut', baseUrl: null, user: null, token: null, signedOutReason: null });
     resetChat();
     await deleteSession();
-    if (baseUrl && token) {
+    if (baseUrl && token && !isDemoBaseUrl(baseUrl)) {
       try {
         await createApiClient({ baseUrl, token }).logout();
       } catch {
@@ -219,6 +234,11 @@ function handleUnauthorized(token: string) {
   resetChat();
 }
 
+/** Läuft gerade der Demo-Modus (statt einer Anmeldung an einem Server)? */
+export function useIsDemo(): boolean {
+  return useSession((s) => isDemoBaseUrl(s.baseUrl));
+}
+
 let cached: { baseUrl: string; token: string; client: ApiClient } | null = null;
 
 /** API-Client der aktuellen Sitzung oder `null`, wenn niemand angemeldet ist. Für Code außerhalb von React. */
@@ -226,7 +246,10 @@ export function getApi(): ApiClient | null {
   const { status, baseUrl, token } = useSession.getState();
   if (status !== 'signedIn' || !baseUrl || !token) return null;
   if (!cached || cached.baseUrl !== baseUrl || cached.token !== token) {
-    cached = { baseUrl, token, client: sessionBound(createApiClient({ baseUrl, token, onUnauthorized: () => handleUnauthorized(token) }), token) };
+    const client = isDemoBaseUrl(baseUrl)
+      ? createDemoClient()
+      : createApiClient({ baseUrl, token, onUnauthorized: () => handleUnauthorized(token) });
+    cached = { baseUrl, token, client: sessionBound(client, token) };
   }
   return cached.client;
 }

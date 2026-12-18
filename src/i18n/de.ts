@@ -30,6 +30,9 @@ export const de = {
     hidePassword: 'Passwort verbergen',
     submit: 'Anmelden',
     credentialsNote: 'Adresse und Zugangsdaten bekommst du von deiner Administration.',
+    demoOr: 'oder',
+    demo: 'Ohne Server ausprobieren',
+    demoHint: 'Demo mit Beispiel-Assistenten. Alles bleibt auf deinem Gerät.',
     privacy: 'Datenschutz',
 
     serverChecking: 'Adresse wird geprüft …',
@@ -75,6 +78,7 @@ export const de = {
     account: 'Konto',
     signedInAs: (name: string, email: string) => `Angemeldet als ${name}, ${email}`,
     server: 'Server',
+    demoServer: 'Demo-Modus (ohne Server)',
 
     speech: 'Vorlesen',
     autoPlayLabel: 'Antworten vorlesen',
@@ -103,6 +107,10 @@ export const de = {
     logoutTitle: 'Abmelden?',
     logoutMessage: 'Dein Chat bleibt auf dem Server erhalten. Auf diesem Gerät meldest du dich danach neu an.',
     logoutCancel: 'Angemeldet bleiben',
+    demoEnd: 'Demo beenden',
+    demoEndTitle: 'Demo beenden?',
+    demoEndMessage: 'Der Demo-Verlauf wird gelöscht. Danach kannst du dich mit deinem Server anmelden.',
+    demoEndCancel: 'Weiter ausprobieren',
   },
 
   errors: {
