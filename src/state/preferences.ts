@@ -20,14 +20,18 @@ export type PreferenceValues = {
    */
   aiNoticeAccepted: string[];
   /**
-   * Bis zu welcher Nachricht der Chat mit einem Agenten gelesen ist (`<user-id>:<agent-slug>` → Nachrichten-ID).
-   * Daraus zeigt die Agentenwahl „ungelesen“ an, z. B. bei Erinnerungen in einem anderen Chat.
+   * Bis zu welcher Nachricht der Chat mit einem Agenten gelesen ist (`<base-url>#<user-id>:<agent-slug>` →
+   * Nachrichten-ID, siehe `features/chat/unread.ts`). Daraus zeigen Agentenwahl und Server-Menü „ungelesen“ an,
+   * z. B. bei Erinnerungen in einem anderen Chat. Der Server gehört zum Schlüssel, weil verschiedene Server
+   * dieselben User-IDs vergeben.
    */
   lastSeen: Record<string, string>;
 };
 
-/** Höchstens so viele Einträge in `lastSeen` (die zuletzt geschriebenen bleiben). */
-const MAX_LAST_SEEN = 200;
+/** Höchstens so viele Einträge in `lastSeen` (die zuletzt geschriebenen bleiben) – reicht für 10 Server mit je 50 Chats. */
+const MAX_LAST_SEEN = 500;
+/** Schlüssel enthalten die Base-URL; alles Längere ist kein Schlüssel von uns. */
+const MAX_SEEN_KEY_LENGTH = 400;
 
 export type PreferencesState = PreferenceValues & {
   set(patch: Partial<PreferenceValues>): void;
@@ -62,7 +66,7 @@ function sanitize(input: unknown): PreferenceValues {
 function sanitizeLastSeen(input: unknown): Record<string, string> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
   const entries = Object.entries(input as Record<string, unknown>).filter(
-    (e): e is [string, string] => e[0] !== '' && typeof e[1] === 'string' && /^\d{1,20}$/.test(e[1]),
+    (e): e is [string, string] => e[0] !== '' && e[0].length <= MAX_SEEN_KEY_LENGTH && typeof e[1] === 'string' && /^\d{1,20}$/.test(e[1]),
   );
   return Object.fromEntries(entries.slice(-MAX_LAST_SEEN));
 }
@@ -88,6 +92,23 @@ export const usePreferences = create<PreferencesState>()(
     },
   ),
 );
+
+/**
+ * Beim Abmelden eines Kontos: seine `lastSeen`-Einträge (`<scope>:…`) entfernen und – wenn kein anderes Konto
+ * denselben Server nutzt (`dropAiNotice`) – auch die Bestätigung des KI-Hinweises. Bei Ablauf der Sitzung (401)
+ * wird das nicht aufgerufen: Das Konto bleibt, und mit ihm sein Stand.
+ */
+export function forgetAccountPreferences(scope: string, baseUrl: string, dropAiNotice: boolean): void {
+  const { lastSeen, aiNoticeAccepted, set } = usePreferences.getState();
+  const prefix = `${scope}:`;
+  const keys = Object.keys(lastSeen).filter((k) => k.startsWith(prefix));
+  const dropNotice = dropAiNotice && aiNoticeAccepted.includes(baseUrl);
+  if (!keys.length && !dropNotice) return;
+  set({
+    ...(keys.length ? { lastSeen: Object.fromEntries(Object.entries(lastSeen).filter(([k]) => !k.startsWith(prefix))) } : {}),
+    ...(dropNotice ? { aiNoticeAccepted: aiNoticeAccepted.filter((u) => u !== baseUrl) } : {}),
+  });
+}
 
 /** `true`, sobald die gespeicherten Einstellungen geladen sind (vorher gelten die Standardwerte). */
 export function usePreferencesHydrated(): boolean {

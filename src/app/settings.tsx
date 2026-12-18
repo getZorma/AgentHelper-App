@@ -6,16 +6,18 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Platform, Pressable, Switch, View } from 'react-native';
 
 import { hostOf } from '@/api/client';
-import { Button, ConfirmDialog, Header, Icon, openExternal, Screen, SegmentedControl, Text, type IconName } from '@/components/ui';
+import { isDemoBaseUrl } from '@/api/demo/client';
+import { Button, ConfirmDialog, Header, Icon, openExternal, Screen, SegmentedControl, Text, TextField, type IconName } from '@/components/ui';
 import { PRIVACY_URL, SUPPORT_URL } from '@/config';
 import { AiNotice } from '@/features/chat/components/AiNotice';
 import { de, formatNumber } from '@/i18n/de';
 import { useMe } from '@/state/me';
 import { PLAYBACK_RATES, usePreferences, type AutoPlayReplies } from '@/state/preferences';
-import { useIsDemo, useSession } from '@/state/session';
+import { defaultAccountLabel, MAX_ACCOUNTS, MAX_LABEL_LENGTH, useAccounts, useActiveAccount, useIsDemo, useSession, type Account } from '@/state/session';
 import { useTheme } from '@/theme';
 
 const t = de.settings;
+const s = de.servers;
 
 const AUTOPLAY_OPTIONS: readonly AutoPlayReplies[] = ['off', 'voice', 'always'];
 
@@ -39,9 +41,11 @@ export default function SettingsScreen() {
   const { colors, spacing, radius } = useTheme();
   const router = useRouter();
 
-  const sessionUser = useSession((s) => s.user);
-  const baseUrl = useSession((s) => s.baseUrl);
-  const signOut = useSession((s) => s.signOut);
+  const sessionUser = useSession((st) => st.user);
+  const baseUrl = useSession((st) => st.baseUrl);
+  const signOut = useSession((st) => st.signOut);
+  const accounts = useAccounts();
+  const active = useActiveAccount();
   const demo = useIsDemo();
   const { me, refresh } = useMe();
 
@@ -50,8 +54,11 @@ export default function SettingsScreen() {
   const sendOnEnter = usePreferences((s) => s.sendOnEnter);
   const setPreference = usePreferences((s) => s.set);
 
-  const [confirmLogout, setConfirmLogout] = useState(false);
+  /** Konto, für das die Rückfrage „Abmelden?“ offen ist (`null` = aktives Konto ohne Kontoliste). */
+  const [confirmLogout, setConfirmLogout] = useState<{ account: Account | null } | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
+  /** Aufgeklappter Server in der Liste (Umbenennen, Abmelden). */
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [aiNotice, setAiNotice] = useState(false);
 
   useEffect(() => {
@@ -70,15 +77,30 @@ export default function SettingsScreen() {
   }
 
   async function logout() {
+    if (!confirmLogout) return;
+    const id = confirmLogout.account?.id;
     setLoggingOut(true);
     try {
-      // Danach führt die Weiche in _layout zum Login.
-      await signOut();
+      // War es der letzte Server, führt die Weiche in _layout zum Login – sonst ist der zuletzt genutzte andere aktiv.
+      await (id ? signOut(id) : signOut());
     } finally {
       setLoggingOut(false);
-      setConfirmLogout(false);
+      setConfirmLogout(null);
+      if (id && expanded === id) setExpanded(null);
     }
   }
+
+  const others = accounts.length > 1;
+  const limitReached = accounts.length >= MAX_ACCOUNTS;
+
+  // Texte der Rückfrage: Demo beenden, letzten Server abmelden (wie bisher) oder einen von mehreren.
+  const target = confirmLogout ? (confirmLogout.account ?? active) : null;
+  const targetIsDemo = target ? isDemoBaseUrl(target.baseUrl) : demo;
+  const dialog = targetIsDemo
+    ? { title: t.demoEndTitle, message: others ? s.demoEndMessage : t.demoEndMessage, confirm: t.demoEnd, cancel: t.demoEndCancel }
+    : others && target
+      ? { title: s.signOutTitle(target.label), message: s.signOutMessage, confirm: s.signOut, cancel: t.logoutCancel }
+      : { title: t.logoutTitle, message: t.logoutMessage, confirm: t.logout, cancel: t.logoutCancel };
 
   return (
     <Screen
@@ -123,6 +145,35 @@ export default function SettingsScreen() {
           </View>
           <Divider />
           <ValueRow label={t.server} value={demo ? t.demoServer : server || hostOf(baseUrl ?? '')} testID="settings-server" />
+        </Group>
+      </Section>
+
+      <Section title={s.section} note={limitReached ? s.limitReached(MAX_ACCOUNTS) : undefined}>
+        <Group>
+          <View testID="settings-servers">
+            {accounts.map((account, index) => (
+              <View key={account.id}>
+                {index > 0 ? <Divider /> : null}
+                <ServerRow
+                  account={account}
+                  active={account.id === active?.id}
+                  expanded={expanded === account.id}
+                  onToggle={() => setExpanded((id) => (id === account.id ? null : account.id))}
+                  onSignOut={() => setConfirmLogout({ account })}
+                  onReauth={() => router.push({ pathname: '/add-server', params: { accountId: account.id } })}
+                />
+              </View>
+            ))}
+          </View>
+          {accounts.length > 0 ? <Divider /> : null}
+          <LinkRow
+            icon="plus"
+            label={s.add}
+            onPress={() => router.push('/add-server')}
+            testID="settings-add-server"
+            external={false}
+            disabled={limitReached}
+          />
         </Group>
       </Section>
 
@@ -220,21 +271,29 @@ export default function SettingsScreen() {
         </Group>
       </Section>
 
-      <Button testID="settings-logout" title={demo ? t.demoEnd : t.logout} icon="logout" variant="danger" block onPress={() => setConfirmLogout(true)} />
+      {/* Meldet nur den aktiven Server ab – bei mehreren steht sein Name auf dem Button. */}
+      <Button
+        testID="settings-logout"
+        title={demo ? t.demoEnd : others && active ? s.logoutActive(active.label) : t.logout}
+        icon="logout"
+        variant="danger"
+        block
+        onPress={() => setConfirmLogout({ account: active })}
+      />
 
       <AiNotice visible={aiNotice} mode="view" onAccept={() => setAiNotice(false)} />
 
       <ConfirmDialog
         testID="settings-logout-dialog"
-        visible={confirmLogout}
-        title={demo ? t.demoEndTitle : t.logoutTitle}
-        message={demo ? t.demoEndMessage : t.logoutMessage}
-        confirmLabel={demo ? t.demoEnd : t.logout}
-        cancelLabel={demo ? t.demoEndCancel : t.logoutCancel}
+        visible={confirmLogout !== null}
+        title={dialog.title}
+        message={dialog.message}
+        confirmLabel={dialog.confirm}
+        cancelLabel={dialog.cancel}
         destructive
         busy={loggingOut}
         onConfirm={() => void logout()}
-        onCancel={() => setConfirmLogout(false)}
+        onCancel={() => setConfirmLogout(null)}
       />
     </Screen>
   );
@@ -309,23 +368,28 @@ function LinkRow({
   onPress,
   testID,
   external = true,
+  disabled = false,
 }: {
   icon: IconName;
   label: string;
   onPress(): void;
   testID?: string;
-  /** Öffnet im Browser (Standard) – sonst ein Dialog in der App. */
+  /** Öffnet im Browser (Standard) – sonst ein Dialog bzw. eine Seite in der App. */
   external?: boolean;
+  disabled?: boolean;
 }) {
   const { colors, spacing } = useTheme();
   return (
     <Pressable
       testID={testID}
       onPress={onPress}
+      disabled={disabled}
       accessibilityRole={external ? 'link' : 'button'}
       accessibilityLabel={label}
       accessibilityHint={external ? t.opensInBrowser : undefined}
+      accessibilityState={disabled ? { disabled } : undefined}
       style={({ pressed }) => ({
+        opacity: disabled ? 0.5 : 1,
         flexDirection: 'row',
         alignItems: 'center',
         gap: spacing.md,
@@ -339,5 +403,127 @@ function LinkRow({
       <Text style={{ flex: 1 }}>{label}</Text>
       <Icon name={external ? 'external' : 'chevron-right'} size={18} color="textSubtle" />
     </Pressable>
+  );
+}
+
+/**
+ * Ein Server in der Liste: Name, Adresse, Benutzer; der aktive mit Haken. Antippen klappt Umbenennen und
+ * Abmelden auf – bewusst in der Liste statt in einem Dialog, damit die Rückfrage „Abmelden?“ nicht über einem
+ * zweiten Modal erscheinen muss (iOS zeigt kein Modal, solange ein anderes noch schließt).
+ */
+function ServerRow({
+  account,
+  active,
+  expanded,
+  onToggle,
+  onSignOut,
+  onReauth,
+}: {
+  account: Account;
+  active: boolean;
+  expanded: boolean;
+  onToggle(): void;
+  onSignOut(): void;
+  onReauth(): void;
+}) {
+  const { colors, spacing } = useTheme();
+  const renameAccount = useSession((st) => st.renameAccount);
+  const [draft, setDraft] = useState(account.label);
+  const [saving, setSaving] = useState(false);
+
+  const isDemo = isDemoBaseUrl(account.baseUrl);
+  const expired = !isDemo && (account.expired === true || !account.token);
+  // Mit Port und Pfad – zwei Server auf demselben Host sollen sich unterscheiden lassen.
+  const details = isDemo ? s.demoHost : `${defaultAccountLabel(account.baseUrl)} · ${account.user.email}`;
+  const status = active ? s.active : expired ? s.expired : null;
+  const nextLabel = draft.trim() || defaultAccountLabel(account.baseUrl);
+  const changed = nextLabel !== account.label;
+
+  function toggle() {
+    // Beim Aufklappen mit dem aktuellen Namen beginnen (er kann sich inzwischen geändert haben).
+    if (!expanded) setDraft(account.label);
+    onToggle();
+  }
+
+  async function save() {
+    if (!changed || saving) return;
+    setSaving(true);
+    try {
+      await renameAccount(account.id, nextLabel.slice(0, MAX_LABEL_LENGTH));
+      setDraft(nextLabel);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <View testID={`settings-server-${account.id}`}>
+      <Pressable
+        testID={`settings-server-${account.id}-toggle`}
+        onPress={toggle}
+        accessibilityRole="button"
+        accessibilityLabel={[account.label, details, status].filter(Boolean).join(', ')}
+        accessibilityHint={s.rowHint}
+        accessibilityState={{ expanded, selected: active }}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: spacing.md,
+          minHeight: 60,
+          paddingHorizontal: spacing.lg,
+          paddingVertical: spacing.md,
+          backgroundColor: pressed ? colors.surfaceMuted : 'transparent',
+        })}
+      >
+        <Icon name={active ? 'check-circle' : 'server'} size={22} color={active ? 'primaryText' : 'textMuted'} />
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text variant="bodyStrong" numberOfLines={1}>
+            {account.label}
+          </Text>
+          <Text variant="caption" color="textMuted" numberOfLines={1}>
+            {details}
+          </Text>
+        </View>
+        {status ? (
+          <Text variant="caption" color={active ? 'primaryText' : 'warning'} testID={`settings-server-${account.id}-status`}>
+            {status}
+          </Text>
+        ) : null}
+        <Icon name={expanded ? 'chevron-up' : 'chevron-down'} size={18} color="textSubtle" />
+      </Pressable>
+
+      {expanded ? (
+        <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.lg, gap: spacing.md }}>
+          <TextField
+            testID={`settings-server-${account.id}-name`}
+            label={s.name}
+            placeholder={defaultAccountLabel(account.baseUrl)}
+            value={draft}
+            onChangeText={setDraft}
+            maxLength={MAX_LABEL_LENGTH}
+            editable={!saving}
+            autoCapitalize="sentences"
+            returnKeyType="done"
+            onSubmitEditing={() => void save()}
+          />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
+            {changed ? (
+              <Button testID={`settings-server-${account.id}-save`} title={s.save} size="sm" loading={saving} onPress={() => void save()} />
+            ) : null}
+            {expired ? (
+              <Button testID={`settings-server-${account.id}-reauth`} title={s.reauth} size="sm" variant="secondary" onPress={onReauth} />
+            ) : null}
+            <Button
+              testID={`settings-server-${account.id}-logout`}
+              title={isDemo ? t.demoEnd : s.signOut}
+              icon="logout"
+              size="sm"
+              variant="ghost"
+              onPress={onSignOut}
+            />
+          </View>
+        </View>
+      ) : null}
+    </View>
   );
 }

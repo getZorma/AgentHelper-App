@@ -22,8 +22,8 @@ Für Fragen dazu wende dich an die Datenschutz- bzw. IT-Stelle deines Unternehme
 
 | Daten | Wozu | Wohin | Wo gespeichert |
 | --- | --- | --- | --- |
-| Server-Adresse, E-Mail-Adresse (Benutzername), Passwort | Anmeldung | **nur** an den von dir eingegebenen Server | Passwort wird nicht gespeichert. Server-Adresse und Benutzername liegen lokal auf dem Gerät. |
-| Anmelde-Token (Sitzung) | angemeldet bleiben | nur an deinen Server (als Authentifizierung bei jeder Anfrage) | im sicheren Speicher des Geräts (iOS Keychain / Android Keystore über SecureStore) |
+| Server-Adresse, E-Mail-Adresse (Benutzername), Passwort, frei gewählter Servername (z. B. „Arbeit“) | Anmeldung, Wechsel zwischen mehreren Servern | **nur** an den von dir eingegebenen Server (der Servername verlässt das Gerät nicht) | Passwort wird nicht gespeichert. Server-Adresse, Benutzername und Servername liegen lokal auf dem Gerät. |
+| Anmelde-Token (Sitzung) | angemeldet bleiben | nur an den jeweiligen Server (als Authentifizierung bei jeder Anfrage) | im sicheren Speicher des Geräts, je hinterlegtem Server ein eigenes Token (iOS Keychain / Android Keystore über SecureStore) |
 | Gerätename und Plattform („iOS“/„Android“) | Anzeige deiner Geräte-Sitzungen im Dashboard deines Unternehmens | nur an deinen Server beim Anmelden | – |
 | Nachrichten, Antworten, Bestätigungen | Chat | nur an deinen Server | beim Server; auf dem Gerät nur zur Anzeige |
 | Gemeldete Antworten (Antwort, deine Frage, optionaler Grund) | Meldung anstößiger oder falscher KI-Antworten | nur an deinen Server; dort sehen sie die Administratoren deines Unternehmens | beim Server |
@@ -69,7 +69,7 @@ Nutze das nur in einem vertrauenswürdigen Netz oder frage deine IT nach einer H
 
 ## 7. Speicherdauer und Löschen
 
-- Die Sitzung gilt 90 Tage ab der letzten Nutzung. Mit **Abmelden** in den Einstellungen wird der Token auf dem Gerät gelöscht und auf dem Server widerrufen.
+- Die Sitzung gilt 90 Tage ab der letzten Nutzung. Mit **Abmelden** in den Einstellungen wird der Token des jeweiligen Servers auf dem Gerät gelöscht und auf dem Server widerrufen; andere hinterlegte Server bleiben angemeldet.
 - Deinstallierst du die App, werden alle lokalen Daten der App vom Gerät entfernt.
 - Nachrichten und Aufnahmen auf dem Server löscht bzw. bearbeitet dein Unternehmen nach seinen Regeln (siehe Abschnitt 2).
 
@@ -109,8 +109,8 @@ or IT department. The app provider has no access to this data.
 
 | Data | Purpose | Sent to | Stored |
 | --- | --- | --- | --- |
-| Server address, email address (username), password | Sign-in | **only** the server you entered | The password is not stored. Server address and username are stored locally on the device. |
-| Sign-in token (session) | Stay signed in | only your server (as authentication with each request) | In the device's secure storage (iOS Keychain / Android Keystore via SecureStore) |
+| Server address, email address (username), password, server name you choose (e.g. "Work") | Sign-in, switching between several servers | **only** the server you entered (the server name never leaves the device) | The password is not stored. Server address, username and server name are stored locally on the device. |
+| Sign-in token (session) | Stay signed in | only the respective server (as authentication with each request) | In the device's secure storage (iOS Keychain / Android Keystore via SecureStore), one token per saved server |
 | Device name and platform ("iOS"/"Android") | Show your device sessions in your company's dashboard | only your server, when signing in | – |
 | Messages, replies, confirmations | Chat | only your server | On the server; on the device for display only |
 | Reported replies (reply, your question, optional reason) | Reporting offensive or wrong AI replies | only your server; visible to your company's administrators | On the server |
@@ -154,7 +154,7 @@ Use this only on a trusted network, or ask your IT department for an HTTPS addre
 
 ## 7. Retention and deletion
 
-- A session is valid for 90 days from last use. **Signing out** in the settings deletes the token on the device and revokes it on the server.
+- A session is valid for 90 days from last use. **Signing out** in the settings deletes the token of that server on the device and revokes it on the server; other saved servers stay signed in.
 - Uninstalling the app removes all of the app's local data from the device.
 - Messages and recordings on the server are deleted or handled by your company under its own rules (see section 2).
 

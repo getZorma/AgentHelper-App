@@ -6,6 +6,8 @@
  * Nutzer:   demo@zorma.test / demo-passwort   (weitere: MOCK_USERS="mail:passwort:Anzeigename,mail2:pw2")
  * Umgebung (alle optional):
  *   PORT=8787                Port
+ *   MOCK_NAME=               Name dieser Instanz (z. B. „Privat“): hängt sich an Anzeigename des Demo-Nutzers und an die Agentennamen,
+ *                            damit man zwei Mock-Server in der App unterscheiden kann (Mehrere Server) · Beispiel: `npm run mock-server:2`
  *   MOCK_DELAY_MS=800        künstliche Verzögerung für POST /messages, /audio, /transcribe, /confirmations
  *   MOCK_PUSH_SECONDS=0      > 0: alle n Sekunden eine proaktive Assistenten-Nachricht (für das Polling); 0 = aus
  *   MOCK_SPEECH=1            0 = Spracherkennung + Sprachausgabe aus (409 speech_not_configured, features = false)
@@ -96,6 +98,8 @@ type UserState = { currentSlug: string | null; chats: Map<string, Conversation> 
 export type MockOptions = {
   port?: number;
   host?: string;
+  /** Name der Instanz (siehe MOCK_NAME); leer = wie bisher. */
+  name?: string;
   delayMs?: number;
   pushSeconds?: number;
   speech?: boolean;
@@ -147,6 +151,7 @@ function envNumber(value: string | undefined, fallback: number): number {
 function optionsFromEnv(env: NodeJS.ProcessEnv): MockOptions {
   return {
     port: envNumber(env.PORT, 8787),
+    name: env.MOCK_NAME,
     delayMs: envNumber(env.MOCK_DELAY_MS, 800),
     pushSeconds: envNumber(env.MOCK_PUSH_SECONDS, 0),
     speech: env.MOCK_SPEECH !== '0',
@@ -248,7 +253,7 @@ const SEED_ANSWERS = [
 // ───────────────────────────── Server ─────────────────────────────
 
 export async function startMockServer(options: MockOptions = {}): Promise<MockServer> {
-  const o: Required<Omit<MockOptions, 'transcript' | 'users' | 'host'>> & Pick<MockOptions, 'transcript' | 'users' | 'host'> = {
+  const o: Required<Omit<MockOptions, 'transcript' | 'users' | 'host' | 'name'>> & Pick<MockOptions, 'transcript' | 'users' | 'host' | 'name'> = {
     port: options.port ?? 0,
     host: options.host,
     delayMs: options.delayMs ?? 800,
@@ -264,6 +269,8 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
     users: options.users,
     log: options.log ?? false,
   };
+  const instanceName = options.name?.trim() ?? '';
+  const nameSuffix = instanceName ? ` (${instanceName})` : '';
   const transcriptText = o.transcript || 'Das ist eine Testaufnahme.';
 
   const features: Features = {
@@ -274,13 +281,13 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
   };
 
   const agents: AgentRecord[] = [
-    { slug: 'assistent', name: 'Assistent', description: 'Allgemeiner Assistent für alle Fragen im Arbeitsalltag.', personal: false },
-    { slug: 'it-support', name: 'IT-Support', description: 'Hilft bei Problemen mit Rechner, Netzwerk und Zugängen.', personal: false },
+    { slug: 'assistent', name: `Assistent${nameSuffix}`, description: 'Allgemeiner Assistent für alle Fragen im Arbeitsalltag.', personal: false },
+    { slug: 'it-support', name: `IT-Support${nameSuffix}`, description: 'Hilft bei Problemen mit Rechner, Netzwerk und Zugängen.', personal: false },
   ];
   const defaultAgent = agents[0];
 
   const users: UserRecord[] = [
-    { id: 'b1c5e0a2-0d7a-4f43-9d0e-5f1f2a3c4d01', email: 'demo@zorma.test', password: 'demo-passwort', displayName: 'Demo Nutzer' },
+    { id: 'b1c5e0a2-0d7a-4f43-9d0e-5f1f2a3c4d01', email: 'demo@zorma.test', password: 'demo-passwort', displayName: `Demo Nutzer${nameSuffix}` },
   ];
   if (o.users) {
     o.users.split(',').forEach((entry, index) => {
@@ -645,7 +652,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
     const path = url.pathname.replace(/\/+$/, '') || '/';
 
     // Test-Hilfen
-    if (path === '/__mock/health') return sendJson(res, 200, { ok: true });
+    if (path === '/__mock/health') return sendJson(res, 200, { ok: true, ...(instanceName ? { name: instanceName } : null) });
     if (path === '/__mock/reset' && method === 'POST') {
       reset();
       return sendJson(res, 200, { ok: true });
@@ -985,6 +992,7 @@ if (isMain) {
   startMockServer({ ...options, host: process.env.HOST }).then(
     (mock) => {
       console.log(`AgentHelper Mock-Server läuft auf ${mock.url}${PREFIX}`);
+      if (options.name) console.log(`Name dieser Instanz: ${options.name}`);
       console.log('Anmeldung: demo@zorma.test / demo-passwort');
       console.log(
         `Verzögerung ${options.delayMs} ms · Sprache ${options.speech ? 'an' : 'aus'} · Push ${options.pushSeconds ? `alle ${options.pushSeconds} s` : 'aus'}${options.appDisabled ? ' · App-Zugang AUS' : ''}`,

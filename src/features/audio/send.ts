@@ -10,6 +10,7 @@ import { useMeStore } from '@/state/me';
 import { getApi } from '@/state/session';
 
 import { toUploadFile } from './recordingOptions';
+import { audioGeneration } from './reset';
 import { maybeAutoPlay } from './speech';
 import { audioStrings as s } from './strings';
 
@@ -40,8 +41,10 @@ const lastMessageId = (chat: ChatKey): string | null => getChat(chat).messages.a
  * Zuordnung über die `clientId` an der Nutzernachricht.
  */
 async function recover(api: ApiClient, chat: ChatKey, clientId: string, sinceId: string | null): Promise<SendResult | null> {
+  const gen = audioGeneration();
   for (let attempt = 0; attempt < 3; attempt++) {
     await wait(1500 * (attempt + 1));
+    if (gen !== audioGeneration()) return null; // Konto gewechselt: nicht weiter nachsehen
     let page;
     try {
       page = await api.listMessages({ ...agentParam(chat), ...(sinceId ? { after: sinceId, limit: 200 } : { limit: 50 }) });
@@ -64,6 +67,11 @@ function errorText(e: unknown, kind: AudioKind): string {
 async function run(api: ApiClient, chat: ChatKey, clientId: string, input: AudioSendInput): Promise<AudioSendOutcome> {
   const store = useChatStore.getState;
   const sinceId = lastMessageId(chat);
+  const gen = audioGeneration();
+  // Nach Konto-/Serverwechsel gehört die Antwort zu einem anderen Konto: nicht vorlesen.
+  const autoPlay = (replies: Message[]) => {
+    if (gen === audioGeneration()) maybeAutoPlay(replies, { triggeredByVoice: input.kind === 'voice' });
+  };
   try {
     const result = await api.sendAudio({
       file: toUploadFile(input.uri, input.kind),
@@ -74,7 +82,7 @@ async function run(api: ApiClient, chat: ChatKey, clientId: string, input: Audio
       ...agentParam(chat),
     });
     store().resolvePending(clientId, result);
-    if (store().active === chat) maybeAutoPlay(result.replies, { triggeredByVoice: input.kind === 'voice' });
+    if (store().active === chat) autoPlay(result.replies);
     return { ok: true, result };
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
@@ -85,7 +93,7 @@ async function run(api: ApiClient, chat: ChatKey, clientId: string, input: Audio
       const result = await recover(api, chat, clientId, sinceId);
       if (result) {
         store().resolvePending(clientId, result);
-        if (result.replies.length) maybeAutoPlay(result.replies, { triggeredByVoice: input.kind === 'voice' });
+        if (result.replies.length) autoPlay(result.replies);
         else store().setAwaitingReplyAfter(chat, result.userMessage.id);
         return { ok: true, result };
       }

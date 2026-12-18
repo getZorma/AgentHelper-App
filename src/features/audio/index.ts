@@ -12,7 +12,7 @@ export { maybeAutoPlay, speakMessage, toggleSpeak, loadSpeech, speechKey } from 
 
 // Zusätzlich (z. B. für „Erneut senden“ im Chat, Abmelden, späteren Gesprächsmodus)
 export { retryAudioPending, sendAudioMessage } from './send';
-export { clearAudioCache } from './files';
+export { clearAudioCache } from './reset';
 export { play, pause, resume, stop as stopPlayback, usePlayback, usePlaybackStore } from './playback';
 export type { PlaybackPhase, PlayOutcome, PlayRequest } from './playback';
 export { useRecorder, useAudioFeatures } from './useRecorder';

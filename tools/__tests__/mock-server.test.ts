@@ -957,3 +957,29 @@ describe('Fehlerformat', () => {
     }
   });
 });
+
+describe('MOCK_NAME (zweite Instanz für „Mehrere Server“)', () => {
+  it('macht Instanzen unterscheidbar: Name an Nutzer und Agenten, im Health-Check', async () => {
+    const second = await spawnMock({ MOCK_NAME: 'Privat' });
+    try {
+      const health = await (await fetch(`${second.baseUrl}/__mock/health`)).json();
+      expect(health).toEqual({ ok: true, name: 'Privat' });
+      const login = await fetch(`${second.baseUrl}${PREFIX}/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(DEMO),
+      });
+      const { token, user } = await login.json();
+      expect(user.displayName).toBe('Demo Nutzer (Privat)');
+      const me = await (await fetch(`${second.baseUrl}${PREFIX}/me`, { headers: { authorization: `Bearer ${token}` } })).json();
+      expect(me.agents.map((a: { name: string }) => a.name)).toEqual(['Assistent (Privat)', 'IT-Support (Privat)']);
+    } finally {
+      await second.stop();
+    }
+  });
+
+  it('ohne MOCK_NAME bleibt alles wie bisher', async () => {
+    const health = await (await fetch(`${mock.baseUrl}/__mock/health`)).json();
+    expect(health).toEqual({ ok: true });
+  });
+});

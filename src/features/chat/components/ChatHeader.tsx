@@ -5,10 +5,12 @@ import { Icon, IconButton } from '@/components/ui';
 import { useTheme } from '@/theme';
 
 import { chatStrings as s } from '../strings';
+import { ServerButton } from './ServerSheet';
 
 /**
  * Kopfzeile: Agent des offenen Chats (antippen = anderen Chat öffnen) und Einstellungen.
  * `unreadElsewhere`: In einem anderen Chat wartet eine ungelesene Antwort (Punkt am Pfeil).
+ * `onPickServer`: Server-Menü öffnen (Knopf vor den Einstellungen – bewusst getrennt von der Agentenwahl).
  */
 export function ChatHeader({
   me,
@@ -16,6 +18,7 @@ export function ChatHeader({
   unreadElsewhere = false,
   topInset,
   onPickAgent,
+  onPickServer,
   onSettings,
 }: {
   me: Me | null;
@@ -23,6 +26,7 @@ export function ChatHeader({
   unreadElsewhere?: boolean;
   topInset: number;
   onPickAgent(): void;
+  onPickServer?(): void;
   onSettings(): void;
 }) {
   const { colors, font, radius } = useTheme();
@@ -67,6 +71,7 @@ export function ChatHeader({
           ) : null}
         </View>
       </Pressable>
+      {onPickServer ? <ServerButton onPress={onPickServer} /> : null}
       <IconButton testID="settings-button" icon="settings" accessibilityLabel={s.settings} onPress={onSettings} />
     </View>
   );

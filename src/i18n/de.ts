@@ -113,6 +113,47 @@ export const de = {
     demoEndCancel: 'Weiter ausprobieren',
   },
 
+  /** Mehrere Server: Hinzufügen, neu anmelden, Liste in den Einstellungen. In der App heißt es immer „Server“. */
+  servers: {
+    // Formular „Server hinzufügen“ bzw. „Neu anmelden“
+    addTitle: 'Server hinzufügen',
+    addIntro: 'Melde dich bei einem weiteren AgentHelper an, z. B. für die Arbeit und privat. Wechseln kannst du danach oben im Chat.',
+    reauthTitle: 'Neu anmelden',
+    expiredAt: (label: string) => `Deine Sitzung bei „${label}“ ist abgelaufen. Melde dich neu an.`,
+    nameLabel: 'Name (optional)',
+    namePlaceholder: 'z. B. Arbeit',
+    nameHint: 'So heißt der Server in der App. Ohne Namen steht dort die Adresse.',
+    limitReached: (max: number) => `Mehr als ${max} Server gehen nicht. Melde dich zuerst bei einem ab.`,
+
+    // Login bei abgelaufener Sitzung
+    switchTitle: 'Zu anderem Server wechseln',
+    switchTo: (label: string) => `Zu ${label} wechseln`,
+    reauthTitleList: 'Abgemeldete Server',
+    reauthServerHint: 'Die Adresse lässt sich beim Neu-Anmelden nicht ändern.',
+    switchFailed: 'Der Server konnte nicht gewechselt werden.',
+
+    // Rückfrage vor dem Wechseln, wenn Nachrichten noch nicht gesendet sind
+    unsentTitle: 'Nicht gesendete Nachrichten',
+    unsentMessage: 'Noch nicht gesendete Nachrichten gehen beim Wechsel verloren.',
+    unsentConfirm: 'Wechseln',
+
+    // Einstellungen
+    section: 'Server',
+    active: 'Aktiv',
+    expired: 'Abgemeldet',
+    demoHost: 'Ohne Server, nur auf diesem Gerät',
+    rowHint: 'Umbenennen oder abmelden',
+    add: 'Server hinzufügen',
+    name: 'Name',
+    save: 'Speichern',
+    reauth: 'Neu anmelden',
+    signOut: 'Abmelden',
+    signOutTitle: (label: string) => `Von „${label}“ abmelden?`,
+    signOutMessage: 'Dein Chat bleibt auf dem Server erhalten. Deine anderen Server bleiben angemeldet.',
+    demoEndMessage: 'Der Demo-Verlauf wird gelöscht. Deine anderen Server bleiben angemeldet.',
+    logoutActive: (label: string) => `Von „${label}“ abmelden`,
+  },
+
   errors: {
     title: 'Hier ist etwas schiefgegangen',
     message: 'Die App konnte diese Seite nicht anzeigen. Starte sie neu, wenn das öfter passiert.',
