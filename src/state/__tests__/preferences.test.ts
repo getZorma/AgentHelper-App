@@ -30,10 +30,19 @@ describe('usePreferences', () => {
   it('lastSeen: nur Nachrichten-IDs, gekappt auf die neuesten Einträge', () => {
     usePreferences.getState().set({ lastSeen: { 'u:a': '12', 'u:b': 'kaputt', '': '3' } as never });
     expect(usePreferences.getState().lastSeen).toEqual({ 'u:a': '12' });
-    const many = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`u:${i}`, String(i)]));
+    const many = Object.fromEntries(Array.from({ length: 550 }, (_, i) => [`https://x.de#u:${i}`, String(i)]));
     usePreferences.getState().set({ lastSeen: many });
     const kept = Object.keys(usePreferences.getState().lastSeen);
-    expect(kept).toHaveLength(200);
-    expect(kept[0]).toBe('u:50');
+    expect(kept).toHaveLength(500);
+    expect(kept[0]).toBe('https://x.de#u:50');
+  });
+
+  it('lastSeen: Schlüssel je Konto dürfen URL-Zeichen enthalten (`<base-url>#<user-id>:<slug>`)', () => {
+    const keys = ['https://agenthelper.firma.de#42:assistent', 'http://192.168.1.5:8787/pfad#a1b2-c3:e-mail_agent', 'demo://agenthelper#demo:assistent'];
+    usePreferences.getState().set({ lastSeen: Object.fromEntries(keys.map((k, i) => [k, String(i + 1)])) });
+    expect(Object.keys(usePreferences.getState().lastSeen)).toEqual(keys);
+    // Unsinnig lange Schlüssel sind keine von uns
+    usePreferences.getState().set({ lastSeen: { [`https://${'x'.repeat(500)}.de#u:a`]: '1', [keys[0]]: '7' } });
+    expect(usePreferences.getState().lastSeen).toEqual({ [keys[0]]: '7' });
   });
 });

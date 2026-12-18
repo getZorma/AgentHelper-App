@@ -61,6 +61,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.app.json",
     "test": "jest",
     "mock-server": "node tools/mock-server.ts",
+    "mock-server:2": "PORT=8788 MOCK_NAME=Privat MOCK_SEED=20 node tools/mock-server.ts",
     "e2e:web": "node scripts/e2e/build-web.mjs && playwright test",
     "e2e:web:fast": "E2E_SKIP_BUILD=1 playwright test"
   },

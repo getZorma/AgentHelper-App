@@ -68,9 +68,13 @@ export function deleteLocalAudio(uri: string | null | undefined): void {
   }
 }
 
-/** Datei für die TTS-Ausgabe einer Nachricht (nativ). */
-export function ttsFile(messageId: string): File {
-  return new File(dir('tts'), `${messageId.replace(/[^\w-]/g, '_')}.mp3`);
+/**
+ * Datei für die TTS-Ausgabe einer Nachricht (nativ). Nachrichten-IDs sind Zahlen und kommen auf jedem Server vor –
+ * deshalb gehört der Konto-Scope in den Dateinamen.
+ */
+export function ttsFile(messageId: string, scope = ''): File {
+  const safe = (v: string) => v.replace(/[^\w-]/g, '_');
+  return new File(dir('tts'), `${scope ? `${safe(scope)}__` : ''}${safe(messageId)}.mp3`);
 }
 
 function sweep(d: Directory, olderThanMs: number, keep: Set<string>): void {
@@ -110,8 +114,8 @@ export function cleanupAudioCacheOnce(keep: Iterable<string> = []): void {
   }
 }
 
-/** Beim Abmelden: alle Audiodateien dieser App löschen. */
-export function clearAudioCache(): void {
+/** Alle Audiodateien dieser App löschen (Aufnahmen und Vorlesen). Wirft nicht. Zum Reset siehe `clearAudioCache()`. */
+export function deleteAllAudioFiles(): void {
   if (isWeb) return;
   try {
     const root = new Directory(Paths.cache, ROOT);

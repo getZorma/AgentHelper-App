@@ -18,21 +18,40 @@ import { useTheme } from '@/theme';
 import { fileSize } from './files';
 import { formatDuration, spokenDuration } from './format';
 import { pause, play, resume, seek, usePlayback } from './playback';
+import { audioGeneration, onAudioReset } from './reset';
+import { audioScope } from './scope';
 import { audioStrings as s } from './strings';
 
 export type MessageAudioProps = { audio: AudioRef; localUri?: string };
 
+// Schlüssel: `<scope>:<audioId>` – Audio-IDs kommen auf jedem Server vor.
 const webBlobs = new Map<string, string>();
 
-async function remoteSource(api: ApiClient, audioId: string): Promise<AudioSource> {
+// Reset (Kontowechsel/Abmelden): Blobs freigeben.
+onAudioReset(() => {
+  for (const url of webBlobs.values()) {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {
+      // egal
+    }
+  }
+  webBlobs.clear();
+});
+
+async function remoteSource(api: ApiClient, audioId: string, scope: string): Promise<AudioSource> {
   const url = api.audioUrl(audioId);
   if (Platform.OS !== 'web') return { uri: url, headers: api.authHeaders() };
-  const cached = webBlobs.get(audioId);
+  const cacheKey = `${scope}:${audioId}`;
+  const cached = webBlobs.get(cacheKey);
   if (cached) return { uri: cached };
+  const gen = audioGeneration();
   const res = await fetch(url, { headers: api.authHeaders() });
   if (!res.ok) throw new Error(s.audioLoadFailed);
-  const blobUrl = URL.createObjectURL(await res.blob());
-  webBlobs.set(audioId, blobUrl);
+  const blob = await res.blob();
+  if (gen !== audioGeneration()) throw new Error(s.audioLoadFailed); // Konto inzwischen gewechselt
+  const blobUrl = URL.createObjectURL(blob);
+  webBlobs.set(cacheKey, blobUrl);
   return { uri: blobUrl };
 }
 
@@ -45,7 +64,8 @@ function localAvailable(uri: string | undefined): uri is string {
 export function MessageAudio({ audio, localUri }: MessageAudioProps) {
   const { colors, radius } = useTheme();
   const api = useApi();
-  const key = `audio:${audio.id}`;
+  const scope = audioScope();
+  const key = `audio:${scope}:${audio.id}`;
   const st = usePlayback(key);
   const [trackWidth, setTrackWidth] = useState(0);
 
@@ -64,7 +84,7 @@ export function MessageAudio({ audio, localUri }: MessageAudioProps) {
       key,
       durationHint: audio.durationMs / 1000,
       playbackError: s.audioLoadFailed,
-      source: async () => (localAvailable(localUri) ? { uri: localUri } : remoteSource(api, audio.id)),
+      source: async () => (localAvailable(localUri) ? { uri: localUri } : remoteSource(api, audio.id, scope)),
     });
   };
 

@@ -83,6 +83,19 @@ export const chatStrings = {
   agentSwitchFailed: 'Der Agent konnte nicht gewechselt werden.',
   close: 'Schließen',
 
+  // Server-Menü (mehrere Server, z. B. Arbeit und Privat)
+  serverSheetTitle: 'Server',
+  serverSheetHint: 'Wechseln geht ohne neue Anmeldung.',
+  serverButton: (label: string) => `Server: ${label}`,
+  serverButtonHint: 'Server wechseln oder hinzufügen',
+  serverUnread: 'Neue Antwort auf einem anderen Server',
+  serverActive: 'Aktiv',
+  serverExpired: 'Abgemeldet – tippen zum Neu-Anmelden',
+  serverExpiredHint: 'Öffnet die Anmeldung für diesen Server',
+  serverAdd: 'Server hinzufügen',
+  serverLimit: (max: number) => `Höchstens ${max} Server`,
+  serverManage: 'Server verwalten',
+
   emptyTitle: (name: string) => `Hallo! Ich bin ${name}.`,
   emptyTitleNoAgent: 'Hallo!',
   emptyBody: 'Schreib mir einfach, sprich eine Nachricht ein oder nimm etwas Längeres auf.',

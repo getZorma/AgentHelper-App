@@ -119,6 +119,7 @@ export default function RootLayout() {
                     <Stack.Screen name="chat" options={{ animation: 'fade' }} />
                     <Stack.Screen name="record" options={{ presentation: 'modal' }} />
                     <Stack.Screen name="settings" />
+                    <Stack.Screen name="add-server" options={{ presentation: 'modal' }} />
                   </Stack.Protected>
                 </Stack>
               )}

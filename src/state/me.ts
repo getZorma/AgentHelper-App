@@ -1,4 +1,7 @@
-/** Profil der angemeldeten Person: Nutzer, aktueller Agent, wählbare Agenten, Server-Funktionen (`GET /me`). */
+/**
+ * Profil der angemeldeten Person im aktiven Konto: Nutzer, aktueller Agent, wählbare Agenten, Server-Funktionen
+ * (`GET /me`). Für die anderen Konten (Server-Menü) gibt es `getApiFor(id).me()` – das landet nicht hier.
+ */
 import { useCallback } from 'react';
 import { create } from 'zustand';
 
@@ -28,7 +31,7 @@ export function refreshMe(): Promise<void> {
   const run = (async () => {
     try {
       const me = await api.me();
-      // Zwischenzeitlich ab- oder umgemeldet? Dann gehört die Antwort nicht mehr hierher.
+      // Zwischenzeitlich abgemeldet oder das Konto gewechselt? Dann gehört die Antwort nicht mehr hierher.
       if (getApi() !== api) return;
       useMeStore.setState({ me, loading: false, error: null });
     } catch (e) {
@@ -52,7 +55,7 @@ export async function setCurrentAgent(slug: string | null): Promise<void> {
   useMeStore.setState({ me, error: null });
 }
 
-/** Profil verwerfen – ruft `state/session.ts` bei jeder Ab- oder Ummeldung auf (das Profil gehört zur Sitzung). */
+/** Profil verwerfen – ruft `state/session.ts` bei jeder Abmeldung und jedem Kontowechsel auf (das Profil gehört zum aktiven Konto). */
 export function resetMe(): void {
   inflight = null;
   useMeStore.setState({ me: null, loading: false, error: null });

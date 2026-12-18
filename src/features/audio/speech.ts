@@ -16,12 +16,32 @@ import { usePreferences } from '@/state/preferences';
 import { isRecordingActive } from './audioMode';
 import { ttsFile } from './files';
 import { currentKey, play, setRate, stop, type PlayOutcome } from './playback';
+import { audioGeneration, onAudioReset } from './reset';
+import { audioScope } from './scope';
 import { audioStrings as s } from './strings';
 
-export const speechKey = (messageId: string) => `speech:${messageId}`;
+/** Wiedergabeschlüssel – mit Konto-Scope, weil Nachrichten-IDs auf jedem Server vorkommen. */
+export const speechKey = (messageId: string, scope: string = audioScope()) => `speech:${scope}:${messageId}`;
 
+// Schlüssel: `<scope>:<messageId>` (Scope = Konto, nicht nur Server – gleiche Adresse, andere Person).
 const webCache = new Map<string, string>();
 const inflight = new Map<string, Promise<string>>();
+
+// Reset (Kontowechsel/Abmelden): Autoplay-Reihe abbrechen, Blobs freigeben, laufende Downloads vergessen.
+onAudioReset(() => {
+  autoplayRun++;
+  for (const url of webCache.values()) {
+    try {
+      URL.revokeObjectURL(url);
+    } catch {
+      // egal
+    }
+  }
+  webCache.clear();
+  inflight.clear();
+});
+
+const resetError = () => new ApiError(s.speakFailed, 0, undefined, 'aborted');
 
 async function errorFrom(res: { status: number; text(): Promise<string> }, api: ApiClient): Promise<Error> {
   let body: Partial<ApiErrorBody> = {};
@@ -38,12 +58,14 @@ async function errorFrom(res: { status: number; text(): Promise<string> }, api: 
   return new ApiError(typeof body.error === 'string' && body.error ? body.error : s.speakFailed, res.status, body.code);
 }
 
-async function download(api: ApiClient, messageId: string): Promise<string> {
+async function download(api: ApiClient, messageId: string, scope: string): Promise<string> {
+  const gen = audioGeneration();
+  const cacheKey = `${scope}:${messageId}`;
   const url = api.speechUrl(messageId);
   const headers = { ...api.authHeaders(), accept: 'audio/mpeg' };
 
   if (Platform.OS === 'web') {
-    const cached = webCache.get(messageId);
+    const cached = webCache.get(cacheKey);
     if (cached) return cached;
     let res: Response;
     try {
@@ -52,12 +74,14 @@ async function download(api: ApiClient, messageId: string): Promise<string> {
       throw new ApiError(s.speakFailed, 0, undefined, 'network');
     }
     if (!res.ok) throw await errorFrom(res, api);
-    const blobUrl = URL.createObjectURL(await res.blob());
-    webCache.set(messageId, blobUrl);
+    const blob = await res.blob();
+    if (gen !== audioGeneration()) throw resetError();
+    const blobUrl = URL.createObjectURL(blob);
+    webCache.set(cacheKey, blobUrl);
     return blobUrl;
   }
 
-  const file = ttsFile(messageId);
+  const file = ttsFile(messageId, scope);
   try {
     if (file.exists && file.size > 0) return file.uri;
   } catch {
@@ -70,11 +94,28 @@ async function download(api: ApiClient, messageId: string): Promise<string> {
     throw new ApiError(s.speakFailed, 0, undefined, 'network');
   }
   if (!res.ok) throw await errorFrom(res, api);
+  let bytes: Uint8Array;
   try {
-    const bytes = new Uint8Array(await res.arrayBuffer());
+    bytes = new Uint8Array(await res.arrayBuffer());
     if (!bytes.byteLength) throw new Error('leer');
-    await file.write(bytes);
   } catch {
+    throw new ApiError(s.speakFailed, 0, undefined, 'network');
+  }
+  // Nach einem Reset (Kontowechsel/Abmelden) nichts mehr schreiben – das Verzeichnis wurde gerade geleert.
+  if (gen !== audioGeneration()) throw resetError();
+  try {
+    await file.write(bytes);
+    if (gen !== audioGeneration()) {
+      // Reset mitten im Schreiben: Datei wieder entfernen.
+      try {
+        if (file.exists) file.delete();
+      } catch {
+        // egal
+      }
+      throw resetError();
+    }
+  } catch (e) {
+    if (e instanceof ApiError && e.kind === 'aborted') throw e;
     try {
       if (file.exists) file.delete();
     } catch {
@@ -87,10 +128,15 @@ async function download(api: ApiClient, messageId: string): Promise<string> {
 
 /** Lädt die Sprachausgabe einer Antwort (parallele Aufrufe teilen sich den Download) und gibt die lokale URI zurück. */
 export function loadSpeech(api: ApiClient, messageId: string): Promise<string> {
-  const running = inflight.get(messageId);
+  const scope = audioScope();
+  const cacheKey = `${scope}:${messageId}`;
+  const running = inflight.get(cacheKey);
   if (running) return running;
-  const p = download(api, messageId).finally(() => inflight.delete(messageId));
-  inflight.set(messageId, p);
+  const p: Promise<string> = download(api, messageId, scope).finally(() => {
+    // Nur den eigenen Eintrag entfernen – nach einem Reset kann derselbe Schlüssel schon neu belegt sein.
+    if (inflight.get(cacheKey) === p) inflight.delete(cacheKey);
+  });
+  inflight.set(cacheKey, p);
   return p;
 }
 

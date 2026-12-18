@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Button, IconButton, Screen } from '@/components/ui';
 import { AgentSheet } from '@/features/chat/components/AgentSheet';
 import { ChatHeader } from '@/features/chat/components/ChatHeader';
+import { ServerSheet } from '@/features/chat/components/ServerSheet';
 import { Composer } from '@/features/chat/components/Composer';
 import { DemoBanner } from '@/features/chat/components/DemoBanner';
 import { EmptyState } from '@/features/chat/components/EmptyState';
@@ -32,11 +33,12 @@ import { buildRows, type Row } from '@/features/chat/rows';
 import { useActiveChat, useChatStore } from '@/features/chat/store';
 import { chatStrings as s } from '@/features/chat/strings';
 import { ChatToast } from '@/features/chat/toast';
-import { adoptUnseenChats, isUnread, markSeen } from '@/features/chat/unread';
+import { adoptUnseenChats, hasUnread, markSeen } from '@/features/chat/unread';
 import { useChatSync, useSendText } from '@/features/chat/useChat';
 import { useMe } from '@/state/me';
 import { usePreferences } from '@/state/preferences';
-import { useApi, useIsDemo } from '@/state/session';
+import { appIsActive, checkOtherServers, forgetServerUnread, OTHER_SERVERS_REFRESH_MS } from '@/features/chat/servers';
+import { useApi, useChatScope, useIsDemo, useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 
 /** Breite der Chat-Spalte auf Tablet und im Web. */
@@ -50,8 +52,16 @@ const ME_REFRESH_MS = 60_000;
  * den Server ohne Agenten (dann gilt dort der aktuelle).
  */
 export default function ChatScreen() {
+  // Jeder Server hat seinen eigenen Bildschirmzustand: beim Wechsel alles neu aufbauen (Effekte, Polling, Sheets)
+  const accountId = useSession((st) => st.activeId);
+  return <AccountChat key={accountId ?? 'none'} />;
+}
+
+/** Chats des aktiven Servers. */
+function AccountChat() {
   const { me, refresh, error: meError } = useMe();
   const active = useChatStore((st) => st.active);
+  const scope = useChatScope() ?? '';
 
   useEffect(() => {
     if (!me) void refresh();
@@ -64,11 +74,11 @@ export default function ChatScreen() {
       if (active === null && meError) setActive('');
       return;
     }
-    adoptUnseenChats(me);
+    adoptUnseenChats(me, scope);
     const fallback = me.currentAgent?.slug ?? '';
     if (active === null || (active === '' && fallback !== '')) setActive(fallback);
     else if (active !== '' && !me.agents.some((a) => a.slug === active)) setActive(fallback);
-  }, [me, meError, active]);
+  }, [me, meError, active, scope]);
 
   // Profil gelegentlich nachladen: neue Nachrichten in anderen Chats (Erinnerungen), geänderte Agenten
   useEffect(() => {
@@ -77,6 +87,18 @@ export default function ChatScreen() {
     }, ME_REFRESH_MS);
     return () => clearInterval(timer);
   }, [refresh]);
+
+  // Andere Server sparsam auf neue Antworten prüfen (Punkt am Server-Knopf) – nur, wenn es welche gibt
+  const multipleServers = useSession((st) => st.accounts.length > 1);
+  useEffect(() => {
+    forgetServerUnread(useSession.getState().activeId);
+    if (!multipleServers) return;
+    void checkOtherServers({ force: true });
+    const timer = setInterval(() => {
+      if (appIsActive()) void checkOtherServers();
+    }, OTHER_SERVERS_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [multipleServers]);
 
   if (active === null) return <ChatShell />;
   // Eigener Bildschirmzustand je Chat (Scrollposition, Ladeanzeigen): beim Wechsel neu aufbauen
@@ -88,16 +110,28 @@ function ChatShell() {
   const router = useRouter();
   const { colors } = useTheme();
   const { me } = useMe();
+  const [serverSheet, setServerSheet] = useState(false);
   return (
     <Screen
       padded={false}
       edges={['top', 'left', 'right']}
       maxWidth={CHAT_MAX_WIDTH}
-      header={<ChatHeader me={me} agent={null} topInset={0} onPickAgent={() => {}} onSettings={() => router.push('/settings')} />}
+      header={
+        <ChatHeader
+          me={me}
+          agent={null}
+          topInset={0}
+          onPickAgent={() => {}}
+          onPickServer={() => setServerSheet(true)}
+          onSettings={() => router.push('/settings')}
+        />
+      }
     >
       <View style={styles.center}>
         <ActivityIndicator color={colors.textMuted} />
       </View>
+      {/* Auch während des Ladens erreichbar: Antwortet ein Server nicht, kann man zu einem anderen wechseln */}
+      <ServerSheet visible={serverSheet} onClose={() => setServerSheet(false)} />
     </Screen>
   );
 }
@@ -122,19 +156,21 @@ function AgentChat({ chat }: { chat: string }) {
   const listRef = useRef<FlashListRef<Row>>(null);
   const inputRef = useRef<TextInputInstance>(null);
   const [agentSheet, setAgentSheet] = useState(false);
+  const [serverSheet, setServerSheet] = useState(false);
   const [showJump, setShowJump] = useState(false);
   const [actionsFor, setActionsFor] = useState<Message | null>(null);
   const aiNotice = useAiNoticeNeeded();
   const demo = useIsDemo();
 
   const agent = me?.agents.find((a) => a.slug === chat) ?? (chat === me?.currentAgent?.slug ? me.currentAgent : null);
-  const otherUnread = !!me && me.agents.some((a) => a.slug !== chat && isUnread(a, me.user.id, lastSeen));
+  const scope = useChatScope() ?? '';
+  const otherUnread = !!me && hasUnread(me, scope, lastSeen, chat);
 
   // Was hier zu sehen ist, gilt als gelesen
   const lastMessageId = messages.at(-1)?.id;
   useEffect(() => {
-    if (me) markSeen(me.user.id, chat, lastMessageId);
-  }, [me, chat, lastMessageId]);
+    if (me) markSeen(scope, chat, lastMessageId);
+  }, [me, scope, chat, lastMessageId]);
 
   const typing = pending.some((p) => p.status === 'sending') || awaiting !== null;
   const currentAgentName = agent?.name ?? null;
@@ -283,6 +319,7 @@ function AgentChat({ chat }: { chat: string }) {
             setAgentSheet(true);
             void refresh();
           }}
+          onPickServer={() => setServerSheet(true)}
           onSettings={() => router.push('/settings')}
         />
       }
@@ -307,6 +344,7 @@ function AgentChat({ chat }: { chat: string }) {
         <Composer onSend={onSend} disabled={!!me && !hasAgent} bottomInset={insets.bottom} inputRef={inputRef} />
       </KeyboardStickyView>
       <AgentSheet visible={agentSheet} chat={chat} onClose={() => setAgentSheet(false)} />
+      <ServerSheet visible={serverSheet} onClose={() => setServerSheet(false)} />
       <MessageActions key={actionsFor?.id ?? 'none'} message={actionsFor} onClose={() => setActionsFor(null)} />
       <AiNotice visible={aiNotice.needed} onAccept={aiNotice.accept} />
     </Screen>

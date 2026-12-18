@@ -4,6 +4,8 @@ Mobile-App (iOS, Android; Web nur für Tests) für **AgentHelper by Zorma** (Ser
 lokal `/home/agent/.t3/projects/zorma-agents`). Die App ist ein **Kanal**, keine Verwaltung: Anmeldung mit Base-URL,
 Benutzername, Passwort (oder „Ohne Server ausprobieren“ = Demo-Modus) – danach Chat, Sprachnachrichten, Audioaufnahmen, Diktat und Vorlesen. Alle KI-Funktionen
 (Agenten, Spracherkennung, Sprachausgabe) laufen auf dem Server; in der App gibt es keine KI-Konfiguration.
+**Mehrere Server** (z. B. Arbeit, Privat; höchstens 10): Die App hält mehrere Anmeldungen („Konten“, in der UI „Server“)
+gleichzeitig, genau eins ist aktiv; gewechselt wird ohne neues Passwort.
 
 - Schnittstelle: [docs/api-contract.md](docs/api-contract.md), Typen in `src/api/types.ts`.
 - UI-Sprache: Deutsch (Texte zentral in `src/i18n/de.ts`), Du-Form, kurz und freundlich.
@@ -22,6 +24,7 @@ npm run typecheck          # tsc --noEmit
 npm run lint               # expo lint
 npm test                   # jest (jest-expo)
 npm run mock-server        # Mock der App-API auf http://localhost:8787 (tools/mock-server.ts)
+npm run mock-server:2      # zweite Instanz „Privat“ auf :8788 (PORT, MOCK_NAME, MOCK_SEED) – zum Testen mehrerer Server
 npx expo export -p web     # Bundle-Check; -p android / -p ios ebenso
 ```
 
@@ -31,17 +34,20 @@ Native Einstellungen nur über `app.config.ts` und Config-Plugins.
 ## Aufbau
 
 ```
-src/app/                 Routen (expo-router): _layout, index (Weiche), login, chat, record (Modal), settings
+src/app/                 Routen (expo-router): _layout, index (Weiche), login, chat, add-server (Modal: Server hinzufügen /
+                         Neu anmelden), record (Modal), settings
 src/api/                 types.ts (Vertrag), client.ts (HTTP-Client)
 src/api/demo/            Demo-Modus: client.ts (ApiClient nur im Speicher), content.ts (Agenten, Beispielantworten),
                          speech.ts (generiert: Sprachdateien assets/demo/*.mp3 – `node tools/generate-demo-speech.ts`)
 src/state/               session.ts (Anmeldung, Token in SecureStore), preferences.ts (lokale Einstellungen)
+src/features/account/    LoginForm.tsx (Formular für login und add-server; Modi `signIn` / `add`)
 src/theme/               Farben, Abstände, Typografie; useTheme()
 src/components/ui/       Grundbausteine (Button, IconButton, TextField, Screen, Icon …)
-src/features/chat/       Nachrichtenliste, Blasen, Markdown, Eingabe, Bestätigungen, Agentenwahl, store.ts
+src/features/chat/       Nachrichtenliste, Blasen, Markdown, Eingabe, Bestätigungen, Agentenwahl, ServerSheet (Server-Menü),
+                         servers.ts (Anzeige + Abfrage der anderen Server), unread.ts, store.ts
 src/features/audio/      Aufnahme, Diktat, Sprachnachricht, Wiedergabe, Vorlesen (TTS)
 src/i18n/de.ts           alle Texte
-tools/mock-server.ts     Mock der App-API (Node 26, ohne Abhängigkeiten)
+tools/mock-server.ts     Mock der App-API (Node 26, ohne Abhängigkeiten; zweite Instanz per `PORT`/`MOCK_NAME`)
 ```
 
 ## Modul-Schnittstellen (verbindlich zwischen den Bereichen)
@@ -72,22 +78,51 @@ export function createApiClient(o: { baseUrl: string; token: string; onUnauthori
 export function mayHaveArrived(e: unknown): boolean   // Fehler ohne endgültige Server-Antwort → per clientId nachsehen
 ```
 
-`src/state/session.ts` – `useSession` (zustand): `{ status: 'loading' | 'signedOut' | 'signedIn', baseUrl, user, token,
-restore(), signIn(baseUrl, username, password), startDemo(), signOut() }`; Hook `useApi(): ApiClient` (nur wenn angemeldet),
-`useIsDemo()`. Demo-Modus = Sitzung mit `baseUrl` `demo://agenthelper`; `getApi()` liefert dann `createDemoClient()`
-(kein Netz, keine Server-Prüfung; Vorlesen über `speechAsset()`). Für die App-Prüfung (Apple 2.1, Play „App-Zugriff“).
-Abmelden leert Chat-Store (`useChatStore.reset()`), Profil (`resetMe()`) und Audiodateien (`clearAudioCache()`).
+`src/state/session.ts` – `useSession` (zustand): `{ status: 'loading' | 'signedOut' | 'signedIn', baseUrl, user, token
+/* = aktives Konto */, signedOutReason: 'expired' | null, accounts: Account[], activeId, restore(), signIn(baseUrl, username,
+password, { label? }), startDemo(), switchAccount(id), renameAccount(id, label), signOut(id?), clearSignedOutReason() }`.
+`Account = { id, label, baseUrl, user, token | null, expiresAt?, expired?, username?, lastUsedAt }`, eindeutig über
+(`baseUrl`, `user.id`); erneutes Anmelden desselben Servers/derselben Person aktualisiert das Konto (neues Token, Label bleibt),
+das alte Token wird widerrufen. Label höchstens `MAX_LABEL_LENGTH` (40) Zeichen, Standard `defaultAccountLabel(baseUrl)` (Adresse,
+Demo = „Demo“). `MAX_ACCOUNTS` = 10 (Demo und abgelaufene zählen mit; darüber wirft `signIn`/`startDemo` `TooManyAccountsError`).
+Hooks/Helfer: `useApi(): ApiClient` (nur wenn angemeldet), `useIsDemo()`, `useAccounts()`, `useActiveAccount()` (auch bei
+abgelaufener Sitzung), `useChatScope()` (= `chatScope(baseUrl, userId)` = `${baseUrl}#${userId}`, `null` wenn abgemeldet),
+`getApi()` (aktives Konto), `getApiFor(accountId)` (Client eines anderen Kontos, z. B. `GET /me` fürs Server-Menü; `null` bei
+unbekannt/abgelaufen; Antworten werden bei Kontowechsel nicht verworfen).
+Demo-Modus = Konto mit `baseUrl` `demo://agenthelper` (höchstens eins, neben echten Servern möglich); `getApi()` liefert dann
+`createDemoClient()` (kein Netz, keine Server-Prüfung; Vorlesen über `speechAsset()`); der Demo-Verlauf überlebt einen Wechsel
+weg und zurück, `startDemo()` beginnt immer frisch. Für die App-Prüfung (Apple 2.1, Play „App-Zugriff“).
+Speicher: je Konto ein SecureStore-Eintrag `agenthelper.account.<id>` (iOS < 2 KB) plus Index `agenthelper.accounts`
+(`{ activeId, ids }`); die Sitzung aus `agenthelper.session` (nur ein Konto) wird beim ersten `restore()` übernommen.
+`switchAccount`, `signIn`, `startDemo` und `signOut` des aktiven Kontos leeren Chat-Store (`useChatStore.reset()`), Profil
+(`resetMe()`) und Audiodateien (`clearAudioCache()`); späte Antworten des alten Clients werden verworfen (`epoch`, auch A → B → A).
+`signOut()` ohne Argument meldet das aktive Konto ab (Konto entfernt, Sitzung auf dem Server widerrufen) und aktiviert das zuletzt
+genutzte gültige andere, sonst `signedOut`; `signOut(id)` ein bestimmtes.
+**401**: Das Konto bleibt in der Liste (`expired: true`, ohne Token). Beim aktiven wird `status: 'signedOut'`,
+`signedOutReason: 'expired'` (`baseUrl/user/token` = `null`, `activeId` bleibt); der Login ist mit Server und Benutzername vorbelegt
+und aktualisiert dieses Konto, bei weiteren gültigen Servern bietet er „Zu anderem Server wechseln“. Ein 401 bei einem anderen
+Konto markiert nur dieses. `switchAccount` auf ein abgelaufenes Konto führt in denselben Zustand. `serverCompat` prüft bei jedem
+Kontowechsel neu.
 Der Navigator in `_layout.tsx` rendert erst nach `restore()` – so bleiben direkt aufgerufene Routen (`/settings`, `/record`) erhalten.
 
 `src/state/preferences.ts` – `usePreferences` (zustand, persistiert): `{ autoPlayReplies: 'off' | 'voice' | 'always',
 playbackRate: number, sendOnEnter: boolean, aiNoticeAccepted: string[], lastSeen: Record<string, string>, set(patch) }`. `voice` = Antworten vorlesen, wenn per
 Sprache gefragt. `aiNoticeAccepted`: Server, für die der Hinweis „Deine Daten und die KI“ (Apple 5.1.2(i)) bestätigt wurde.
-`lastSeen`: je Chat (`<user-id>:<agent-slug>`) die zuletzt gesehene Nachrichten-ID – für „ungelesen“ (`features/chat/unread.ts`).
+`lastSeen`: je Chat (`<scope>:<agent-slug>`, `scope` = `chatScope(baseUrl, userId)`, also je Server + Person) die zuletzt gesehene
+Nachrichten-ID – für „ungelesen“ (`features/chat/unread.ts`: `seenKey`, `markSeen`, `adoptUnseenChats`, `isUnread`, `hasUnread`). Alte
+Schlüssel `<user-id>:<slug>` (ohne Server) übernimmt das erste Konto, dessen Profil nach dem Update geladen wird; höchstens 500 Einträge.
 
-Chat: **Jeder Agent hat seinen eigenen Chat.** Die Kopfzeile zeigt den Agenten des offenen Chats; die Agentenwahl
+Chat: **Jeder Server hat seine eigenen Agenten, jeder Agent seinen eigenen Chat.** Die Kopfzeile zeigt den Agenten des offenen Chats; die Agentenwahl
 (`AgentSheet`) öffnet einen anderen Chat sofort und merkt sich die Wahl per `POST /agent` (Startchat = `me.currentAgent`).
 Sie zeigt je Agent die letzte Nachricht (`agents[].lastMessage`) und einen Punkt bei neuen Antworten. Der Chat-Bildschirm
-wird je Chat neu aufgebaut (`key`), gepollt wird nur der offene Chat, `/me` etwa minütlich für die anderen.
+wird je Konto (`key` = `activeId`) und darin je Chat (`key` = Chat) neu aufgebaut, gepollt wird nur der offene Chat, `/me` etwa minütlich
+für die anderen Agenten.
+**Server-Menü** (`ServerSheet`, Knopf `ServerButton` in der Kopfzeile neben dem Zahnrad, getrennt von der Agentenwahl): zeigt je Server
+Label, Adresse und Person, aktiv = Haken, abgelaufen = „Neu anmelden“ (→ `/add-server?accountId=…`; vorbelegt wird nur aus einem vorhandenen abgelaufenen Konto, nie aus Link-Parametern), unten „Server
+hinzufügen“ (→ `/add-server`, bei `MAX_ACCOUNTS` gesperrt) und „Server verwalten“ (→ `/settings`, Liste mit Umbenennen/Abmelden). Ein Punkt
+zeigt eine ungelesene Antwort auf einem anderen Server: `servers.ts` fragt `GET /me` über `getApiFor` (parallel, Fehler ignoriert) beim
+Öffnen des Menüs, beim Start und alle 5 Minuten im Vordergrund, nur bei mehreren Servern. `/add-server` ist ein Modal (`LoginForm`
+im Modus `add`); danach ist das Konto aktiv und `router.dismissTo('/chat')`.
 Langes Drücken auf eine Nachricht öffnet `MessageActions` (Kopieren; bei Antworten „Antwort melden“ → `reportMessage`).
 Wartende Nachrichten werden nach einem Verbindungsabbruch über `Message.clientId` zugeordnet, nie über den Text.
 

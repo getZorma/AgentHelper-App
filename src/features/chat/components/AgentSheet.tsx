@@ -8,6 +8,7 @@ import type { AgentSummary } from '@/api/types';
 import { Button, Icon, IconButton } from '@/components/ui';
 import { useMe, useMeStore } from '@/state/me';
 import { usePreferences } from '@/state/preferences';
+import { useChatScope } from '@/state/session';
 import { useTheme } from '@/theme';
 
 import { getChat, useChatStore, type ChatKey } from '../store';
@@ -33,6 +34,7 @@ export function AgentSheet({ visible, chat, onClose }: { visible: boolean; chat:
   const insets = useSafeAreaInsets();
   const { me, setAgent } = useMe();
   const lastSeen = usePreferences((p) => p.lastSeen);
+  const scope = useChatScope() ?? '';
   const [busy, setBusy] = useState<string | null>(null);
 
   const choose = (slug: string) => {
@@ -90,7 +92,7 @@ export function AgentSheet({ visible, chat, onClose }: { visible: boolean; chat:
         <ScrollView style={styles.list} contentContainerStyle={{ gap: 6 }}>
           {agents.map((a) => {
             const current = a.slug === chat;
-            const unread = !current && !!me && isUnread(a, me.user.id, lastSeen);
+            const unread = !current && isUnread(a, scope, lastSeen);
             const last = preview(a);
             return (
               <Pressable
