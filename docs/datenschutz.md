@@ -2,9 +2,6 @@
 
 *Stand: Dezember 2026 · [English version below](#privacy-policy--agenthelper-app)*
 
-> **Hinweis für die Veröffentlichung:** Platzhalter in `<…>` (Anschrift, Kontakt) vor der Veröffentlichung ersetzen.
-> Diese Seite wird unter `https://getzorma.github.io/AgentHelper-App/datenschutz` bereitgestellt (Platzhalter-URL, siehe `docs/store-listing.md`).
-
 ## 1. Worum es geht
 
 AgentHelper ist eine mobile App (iOS, Android), mit der du dich mit dem **AgentHelper-Server deines Unternehmens** verbindest:
@@ -14,7 +11,7 @@ Alle KI-Funktionen (Assistenten, Spracherkennung, Sprachausgabe) laufen auf dem 
 ## 2. Wer ist verantwortlich?
 
 **Für die App (Anbieter):**
-Zorma · `<Straße, Hausnummer>` · `<PLZ Ort>` · `<Land>` · E-Mail: `<datenschutz@…>`
+Zorma – IT-Solutions Robin Wolff · c/o Postflex · Emsdettener Straße 10 #1081 · 48268 Greven · Deutschland · E-Mail: info@it-rwo.eu
 
 **Für die Daten auf dem Server (Nachrichten, Audio, Benutzerkonto):**
 das **Unternehmen, das deinen AgentHelper-Server betreibt** (in der Regel dein Arbeitgeber). Es entscheidet, welche Daten verarbeitet werden,
@@ -42,6 +39,10 @@ jederzeit erneut lesen.
 
 **Antworten melden.** KI-Antworten können falsch oder unpassend sein. Hältst du eine Antwort gedrückt, kannst du sie melden (optional mit Grund).
 Die Meldung geht mit der Antwort und deiner Frage an den Server deines Unternehmens; dort sehen sie die Administratoren.
+
+**Demo-Modus.** Über „Ohne Server ausprobieren“ kannst du die App ohne Server und ohne Konto testen. Im Demo-Modus verlässt nichts
+dein Gerät: Antworten, Transkripte und Sprachausgabe sind feste Beispiele, die in der App enthalten sind. Aufnahmen bleiben nur bis zum Beenden
+der Demo im Speicher des Geräts.
 
 ## 4. Berechtigungen
 
@@ -88,8 +89,6 @@ Wir passen diese Erklärung an, wenn sich die App ändert. Das Datum „Stand“
 
 *Last updated: December 2026*
 
-> **Publishing note:** replace placeholders in `<…>` (address, contact) before publishing.
-
 ## 1. What this is about
 
 AgentHelper is a mobile app (iOS, Android) that connects you to **your company's AgentHelper server**: chat with AI assistants,
@@ -99,7 +98,7 @@ voice messages, audio recordings, dictation and read-aloud. The app is purely a 
 ## 2. Who is responsible?
 
 **For the app (provider):**
-Zorma · `<street, number>` · `<postcode, city>` · `<country>` · email: `<privacy@…>`
+Zorma – IT-Solutions Robin Wolff · c/o Postflex · Emsdettener Straße 10 #1081 · 48268 Greven · Germany · email: info@it-rwo.eu
 
 **For data on the server (messages, audio, user account):**
 the **company that operates your AgentHelper server** (usually your employer). It decides which data is processed, which AI models and
@@ -126,6 +125,10 @@ sign in to a server; you can read it again at any time under *Einstellungen › 
 
 **Reporting replies.** AI replies can be wrong or inappropriate. Press and hold a reply to report it (optionally with a reason). The report is sent
 with the reply and your question to your company's server, where its administrators can see it.
+
+**Demo mode.** With "Ohne Server ausprobieren" (Try without a server) you can try the app without a server or account. In demo mode
+nothing leaves your device: replies, transcripts and speech are fixed examples bundled with the app. Recordings stay on the device only until
+you end the demo.
 
 ## 4. Permissions
 
