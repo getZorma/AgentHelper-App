@@ -219,11 +219,11 @@ Nach dem Lauf:
 ### Öffentliche Beta (TestFlight, externe Tester)
 
 GitHub → *Actions* → *TestFlight-Beta* → *Run workflow* mit `version` (z. B. `1.2.0`), optional `build_number`
-(leer = neuester Build der Version) und `group` (Standard „Öffentliche Beta“). Der Workflow
+(leer = neuester Build der Version) und `group` (leer = die vorhandene externe Gruppe mit öffentlichem Link). Der Workflow
 ([`testflight-beta.yml`](../.github/workflows/testflight-beta.yml), Lane `ios beta`) baut nichts, sondern
 
 1. wartet, bis der von `release.yml` hochgeladene Build verarbeitet ist,
-2. legt die externe Gruppe mit öffentlichem Link an, falls sie fehlt,
+2. sucht die externe Gruppe (angegeben oder die eine mit öffentlichem Link),
 3. setzt „Was testen?“ aus `fastlane/metadata/testflight/<sprache>/whats_new.txt`, Beschreibung, Feedback-Adresse und
    Prüfhinweise (`review_information/notes.txt` bzw. Secret `APP_REVIEW_NOTES`; Demo-Zugang nicht nötig – Demo-Modus),
 4. weist den Build der Gruppe zu und reicht ihn zur Beta-App-Prüfung ein.

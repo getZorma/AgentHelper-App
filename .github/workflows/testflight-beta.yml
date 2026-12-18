@@ -15,9 +15,9 @@ on:
         type: string
         required: false
       group:
-        description: "Externe TestFlight-Gruppe (wird mit öffentlichem Link angelegt, falls sie fehlt)"
+        description: "Externe TestFlight-Gruppe (leer = die vorhandene externe Gruppe mit öffentlichem Link)"
         type: string
-        default: Öffentliche Beta
+        required: false
 
 concurrency:
   group: testflight-beta
