@@ -425,6 +425,7 @@ platform :ios do
     # 4. Build der Gruppe zuweisen und zur Beta-App-Prüfung einreichen.
     upload_to_testflight(
       app_identifier: APP_ID,
+      app_platform: "ios", # ohne IPA fragt pilot sonst interaktiv nach der Plattform
       distribute_only: true,
       app_version: version,
       build_number: build.version,
