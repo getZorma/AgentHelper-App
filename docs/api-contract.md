@@ -136,8 +136,11 @@ Verlauf des Chats mit dem Agenten `agent` (ohne: mit dem aktuellen Agenten), **a
 
 **ConfirmationRequest** (wie `@zorma/channel-sdk`)
 ```json
-{ "id": "uuid", "text": "Markdown-Zusammenfassung", "approveLabel": "Ausführen", "denyLabel": "Abbrechen", "expiresAt": "…" }
+{ "id": "uuid", "text": "Markdown-Zusammenfassung", "approveLabel": "Ausführen", "denyLabel": "Abbrechen", "expiresAt": "…", "alwaysLabel"?: "Immer erlauben" }
 ```
+`alwaysLabel` gibt es nur bei MCP-Tools ohne ausdrückliche Freigabe: Die App zeigt dann einen dritten Button, der
+`decision: "always"` sendet (ausführen und das Tool für diese Person künftig ohne Rückfrage erlauben; widerrufen im
+Dashboard). Ältere Server senden das Feld nicht – dann gibt es nur die zwei Buttons.
 
 ### `POST /messages`
 Request: `{ "text": "Wie komme ich ins VPN?", "clientId": "<uuid der App, für Idempotenz/Zuordnung>", "agent"?: "it-support" }`
@@ -197,7 +200,7 @@ Antwort und Frage (Tabelle `message_reports`); Admins sehen die Meldungen im Das
 (`GET /api/v1/message-reports`, erledigen per `DELETE /api/v1/message-reports/:id`).
 
 ### `POST /confirmations/:id`
-Request `{ "decision": "approve" | "deny" }`. Server ruft `decideConfirmation` mit Kanal `app` auf.
+Request `{ "decision": "approve" | "deny" | "always" }` (`always` wirkt wie `approve`, wenn die Anfrage kein `alwaysLabel` hatte). Server ruft `decideConfirmation` mit Kanal `app` auf.
 Response: `{ "notice": "…", "settled": "approved" | "denied" | "expired" | null, "replies": [ Message ] }`
 (die Antwort auf die Entscheidung wird wie oben gespeichert und zurückgegeben).
 - Schon entschieden → 200 mit dem ersten Ergebnis (`settled`) und `replies: []`.
@@ -230,7 +233,7 @@ kommen ins Dashboard). Pro Nutzer Liste der App-Geräte (`GET /api/v1/users/:id/
 
 Login: `login-server-url`, `login-username`, `login-password`, `login-submit`, `login-error`.
 Chat: `chat-list`, `chat-input`, `chat-send`, `chat-mic`, `chat-record`, `chat-agent-button`,
-`message-<id>`, `message-speak-<id>`, `confirmation-approve-<id>`, `confirmation-deny-<id>`,
+`message-<id>`, `message-speak-<id>`, `confirmation-approve-<id>`, `confirmation-deny-<id>`, `confirmation-always-<id>`,
 `agent-option-<slug>`, `agent-option-default`, `agent-preview-<slug>` (letzte Nachricht), `agent-unread-<slug>`
 (neue Antwort in diesem Chat), `chat-unread-elsewhere` (Punkt in der Kopfzeile: neue Antwort in einem anderen Chat).
 Nachricht (langes Drücken): `message-actions`, `message-action-copy`, `message-action-report`, `report-reason`,

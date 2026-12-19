@@ -91,7 +91,9 @@ function expectMessage(m: Json) {
   }
   expect(Array.isArray(m.confirmations)).toBe(true);
   for (const c of m.confirmations) {
-    expect(Object.keys(c).sort()).toEqual(['approveLabel', 'denyLabel', 'expiresAt', 'id', 'text']);
+    const keys = Object.keys(c).filter((k) => k !== 'alwaysLabel').sort();
+    expect(keys).toEqual(['approveLabel', 'denyLabel', 'expiresAt', 'id', 'text']);
+    if ('alwaysLabel' in c) expect(c.alwaysLabel).toBe('Immer erlauben');
     expect(isIso(c.expiresAt)).toBe(true);
   }
   expect(Object.keys(m).sort()).toEqual(['agent', 'audio', 'clientId', 'confirmations', 'createdAt', 'id', 'role', 'sources', 'text']);
@@ -563,6 +565,30 @@ describe('POST /confirmations/:id', () => {
     const r = await call(`/confirmations/${conf.id}`, { method: 'POST', token, json: { decision: 'deny' } });
     expect(r.body.settled).toBe('denied');
     expect(r.body.replies).toHaveLength(1);
+  });
+
+  it('„Immer erlauben“: nur beim Neustart angeboten; always führt aus und fragt danach nicht mehr', async () => {
+    const token = await loginAs();
+    expect((await askFor(token, 'lösche alles')).conf.alwaysLabel).toBeUndefined();
+    const { conf } = await askFor(token, 'neustart');
+    expect(conf.alwaysLabel).toBe('Immer erlauben');
+    const r = await call(`/confirmations/${conf.id}`, { method: 'POST', token, json: { decision: 'always' } });
+    expect(r.body.settled).toBe('approved');
+    expect(r.body.notice).toBe('Bestätigt – künftig ohne Rückfrage.');
+    const next = await send(token, 'neustart');
+    expect(next.body.replies[0].confirmations).toEqual([]);
+    expect(next.body.replies[0].text).toContain('neu gestartet');
+    // andere Personen werden weiter gefragt
+    const other = await loginAs({ username: 'anna@firma.de', password: 'geheim' });
+    expect((await askFor(other, 'neustart')).conf.alwaysLabel).toBe('Immer erlauben');
+  });
+
+  it('always ohne angebotenes „Immer erlauben“ wirkt wie approve', async () => {
+    const token = await loginAs();
+    const { conf } = await askFor(token, 'lösche alles');
+    const r = await call(`/confirmations/${conf.id}`, { method: 'POST', token, json: { decision: 'always' } });
+    expect(r.body).toMatchObject({ settled: 'approved', notice: 'Bestätigt.' });
+    expect((await askFor(token, 'lösche alles')).conf).toBeDefined();
   });
 
   it('Text der Antwort = Zusammenfassung der Bestätigung (wie beim Server)', async () => {
