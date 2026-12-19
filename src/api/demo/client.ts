@@ -83,6 +83,8 @@ export function createDemoClient(): DemoApiClient {
   let nextId = Date.now();
   let current: DemoAgentSlug = DEFAULT_AGENT;
   let dictation = 0;
+  /** „Immer erlauben“ beim Neustart gewählt: weitere Neustarts ohne Rückfrage (wie beim Server). */
+  let restartAlwaysAllowed = false;
   const chats = new Map<DemoAgentSlug, StoredMessage[]>(DEMO_AGENTS.map((a) => [a.slug, []]));
   const confirmations = new Map<string, StoredConfirmation>();
   const results = new Map<string, SendResult>();
@@ -134,6 +136,7 @@ export function createDemoClient(): DemoApiClient {
   function respond(chat: DemoAgentSlug, text: string): StoredMessage[] {
     const key = demoReplyFor(chat, text);
     if (key !== 'restart') return [reply(chat, key)];
+    if (restartAlwaysAllowed) return [reply(chat, 'i_restart_done')];
     const id = `demo-confirm-${nextId}`;
     const message = reply(chat, 'i_restart', { confirmationIds: [id] });
     confirmations.set(id, {
@@ -145,6 +148,7 @@ export function createDemoClient(): DemoApiClient {
         text: DEMO_REPLIES.i_restart.text,
         approveLabel: 'Ausführen',
         denyLabel: 'Abbrechen',
+        alwaysLabel: 'Immer erlauben',
         expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
       },
     });
@@ -247,10 +251,13 @@ export function createDemoClient(): DemoApiClient {
       const c = confirmations.get(id);
       if (!c) return { notice: 'Diese Anfrage gibt es nicht (mehr).', settled: null, replies: [] };
       if (c.status !== 'pending') return { notice: 'Schon entschieden.', settled: c.status, replies: [] };
-      await wait(decision === 'approve' ? DELAY.reply : 0);
-      c.status = decision === 'approve' ? 'approved' : 'denied';
-      const replies = decision === 'approve' ? [serialize(reply(c.chat, 'i_restart_done'))] : [];
-      return { notice: decision === 'approve' ? 'Bestätigt.' : 'Abgebrochen.', settled: c.status, replies };
+      const approve = decision !== 'deny';
+      await wait(approve ? DELAY.reply : 0);
+      c.status = approve ? 'approved' : 'denied';
+      const replies = approve ? [serialize(reply(c.chat, 'i_restart_done'))] : [];
+      if (decision === 'always') restartAlwaysAllowed = true;
+      const notice = decision === 'always' ? 'Bestätigt – künftig ohne Rückfrage.' : approve ? 'Bestätigt.' : 'Abgebrochen.';
+      return { notice, settled: c.status, replies };
     },
 
     reportMessage: async () => {},

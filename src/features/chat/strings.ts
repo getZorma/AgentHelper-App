@@ -53,6 +53,7 @@ export const chatStrings = {
   confirmationExpired: 'Abgelaufen',
   confirmationExpiresAt: (time: string) => `Gültig bis ${time}`,
   confirmationFailed: 'Die Entscheidung konnte nicht übermittelt werden.',
+  confirmationAlwaysHint: 'Führt die Aktion aus. Dieses Tool läuft danach für dich ohne Rückfrage.',
 
   aiNoticeTitle: 'Deine Daten und die KI',
   aiNoticeIntro: (host: string) =>

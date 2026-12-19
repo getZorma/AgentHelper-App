@@ -67,6 +67,10 @@ type ConfirmationRecord = {
   text: string;
   approveLabel: string;
   denyLabel: string;
+  /** Wie beim Server nur bei MCP-Tools: „Immer erlauben“. */
+  alwaysLabel?: string;
+  /** Tool, das „Immer erlauben“ für die Person freigibt. */
+  tool: string;
   expiresAt: number;
   status: 'pending' | 'approved' | 'denied';
   action: string;
@@ -308,6 +312,8 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
   let sessions = new Map<string, { user: UserRecord; expiresAt: number }>();
   let conversations = new Map<string, UserState>();
   let confirmations = new Map<string, ConfirmationRecord>();
+  /** „Immer erlauben“: je Person freigegebene Tools. */
+  let alwaysAllowed = new Map<string, Set<string>>();
   let audios = new Map<string, AudioRecord & { userId: string }>();
   let failures = new Map<string, { count: number; blockedUntil: number }>();
   let reports: ReportRecord[] = [];
@@ -411,13 +417,20 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
       confirmations: m.confirmationIds
         .map((id) => confirmations.get(id))
         .filter((c): c is ConfirmationRecord => !!c && c.status === 'pending' && c.expiresAt > Date.now())
-        .map((c) => ({ id: c.id, text: c.text, approveLabel: c.approveLabel, denyLabel: c.denyLabel, expiresAt: iso(c.expiresAt) })),
+        .map((c) => ({
+          id: c.id,
+          text: c.text,
+          approveLabel: c.approveLabel,
+          denyLabel: c.denyLabel,
+          expiresAt: iso(c.expiresAt),
+          ...(c.alwaysLabel ? { alwaysLabel: c.alwaysLabel } : {}),
+        })),
     };
   }
 
   // ── Antwortlogik ──
 
-  function respond(conv: Conversation, userText: string): StoredMessage[] {
+  function respond(conv: Conversation, userText: string, userId: string): StoredMessage[] {
     const raw = userText.trim();
     const lower = raw.toLowerCase();
     const current = agentBySlug(conv.agentSlug) ?? defaultAgent;
@@ -440,6 +453,11 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
 
     if (bodyLower.includes('lösch') || bodyLower.includes('neustart')) {
       const restart = bodyLower.includes('neustart');
+      const tool = restart ? 'server_restart' : 'files_delete';
+      // „Immer erlauben“ gemerkt: wie beim Server ohne Rückfrage ausführen
+      if (alwaysAllowed.get(userId)?.has(tool)) {
+        return [reply(`Erledigt: Ich habe ${restart ? 'den Server neu gestartet' : 'die Daten gelöscht'}. ✅`)];
+      }
       const id = randomUUID();
       const record: ConfirmationRecord = {
         id,
@@ -448,6 +466,9 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
           : '**Daten löschen?**\n\nDer Ordner `Projekte/Archiv` und 14 Dateien werden endgültig gelöscht.',
         approveLabel: 'Ausführen',
         denyLabel: 'Abbrechen',
+        // Zum Testen beider Darstellungen: nur der Neustart (als MCP-Tool) bietet „Immer erlauben“
+        ...(restart ? { alwaysLabel: 'Immer erlauben' } : {}),
+        tool,
         expiresAt: Date.now() + 10 * 60 * 1000,
         status: 'pending',
         action: restart ? 'den Server neu gestartet' : 'die Daten gelöscht',
@@ -767,7 +788,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
       const result = await runOnce(conv, clientId, async () => {
         await sleep(o.delayMs);
         const userMessage = addMessage(conv, { role: 'user', agent: null, text, clientId });
-        const replies = respond(conv, text);
+        const replies = respond(conv, text, user.id);
         return { clientId, userMessage: serializeMessage(userMessage), replies: replies.map((m) => serializeMessage(m)) };
       });
       return sendJson(res, 200, result);
@@ -800,7 +821,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
         const userMessage = addMessage(conv, { role: 'user', agent: null, text: note ?? transcript, audioId: audio.id, clientId });
         let replies: StoredMessage[];
         if (kind === 'voice') {
-          replies = respond(conv, transcript);
+          replies = respond(conv, transcript, user.id);
         } else {
           const current = agentBySlug(conv.agentSlug) ?? defaultAgent;
           const lines = [
@@ -867,7 +888,9 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
     if (m && method === 'POST') {
       const body = await readJson(req);
       const decision = body.decision;
-      if (decision !== 'approve' && decision !== 'deny') throw new HttpError(400, 'Das Feld „decision“ muss „approve“ oder „deny“ sein.', 'bad_request');
+      if (decision !== 'approve' && decision !== 'deny' && decision !== 'always') {
+        throw new HttpError(400, 'Das Feld „decision“ muss „approve“, „deny“ oder „always“ sein.', 'bad_request');
+      }
       if (!/^[0-9a-f-]{36}$/i.test(m[1])) throw new HttpError(404, 'Diese Anfrage gibt es nicht (mehr).', 'not_found');
       const record = confirmations.get(m[1]);
       const owner = record ? findOwnMessage(user, (x) => x.confirmationIds.includes(record.id)) : undefined;
@@ -882,17 +905,25 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
       if (record.expiresAt <= Date.now()) {
         return sendJson(res, 200, { notice: 'Die Anfrage ist abgelaufen – bitte stoß die Aktion noch einmal an.', settled: 'expired', replies: [] });
       }
-      record.status = decision === 'approve' ? 'approved' : 'denied';
+      const approve = decision !== 'deny';
+      // Wie der Server: „always“ ohne angebotenes „Immer erlauben“ wirkt wie „approve“
+      const always = decision === 'always' && !!record.alwaysLabel;
+      if (always) {
+        const set = alwaysAllowed.get(user.id) ?? new Set<string>();
+        set.add(record.tool);
+        alwaysAllowed.set(user.id, set);
+      }
+      record.status = approve ? 'approved' : 'denied';
       const conv = owner!.conv;
       const current = agentBySlug(conv.agentSlug) ?? defaultAgent;
       const text =
-        decision === 'approve'
+        approve
           ? `Erledigt: Ich habe ${record.action}. ✅`
           : 'Okay, ich habe nichts verändert. Die Aktion wurde abgebrochen.';
-      const reply = addMessage(conv, { role: 'assistant', agent: decision === 'approve' ? { slug: current.slug, name: current.name } : null, text });
+      const reply = addMessage(conv, { role: 'assistant', agent: approve ? { slug: current.slug, name: current.name } : null, text });
       return sendJson(res, 200, {
-        notice: decision === 'approve' ? 'Bestätigt.' : 'Abgebrochen.',
-        settled: decision === 'approve' ? 'approved' : 'denied',
+        notice: always ? 'Bestätigt – künftig ohne Rückfrage.' : approve ? 'Bestätigt.' : 'Abgebrochen.',
+        settled: approve ? 'approved' : 'denied',
         replies: [serializeMessage(reply)],
       });
     }
@@ -904,6 +935,7 @@ export async function startMockServer(options: MockOptions = {}): Promise<MockSe
     sessions = new Map();
     conversations = new Map();
     confirmations = new Map();
+    alwaysAllowed = new Map();
     audios = new Map();
     failures = new Map();
     reports = [];

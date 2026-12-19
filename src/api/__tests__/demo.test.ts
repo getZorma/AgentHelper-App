@@ -58,6 +58,18 @@ describe('Demo-Client', () => {
     expect(msgs.find((m) => m.id === r.replies[0].id)?.confirmations).toEqual([]);
   });
 
+  it('„Immer erlauben“: weitere Neustarts laufen ohne Rückfrage', async () => {
+    const api = createDemoClient();
+    const r = await settle(api.sendMessage({ text: 'Starte den Server app-01 neu', clientId: 'x', agent: 'it-support' }));
+    const [confirmation] = r.replies[0].confirmations;
+    expect(confirmation.alwaysLabel).toBe('Immer erlauben');
+    const decided = await settle(api.decideConfirmation(confirmation.id, 'always'));
+    expect(decided).toMatchObject({ settled: 'approved', notice: 'Bestätigt – künftig ohne Rückfrage.' });
+    const again = await settle(api.sendMessage({ text: 'Starte den Server app-01 neu', clientId: 'y', agent: 'it-support' }));
+    expect(again.replies[0].confirmations).toEqual([]);
+    expect(again.replies[0].text).toBe(DEMO_REPLIES.i_restart_done.text);
+  });
+
   it('nimmt Sprachnachrichten und Aufnahmen an und diktiert', async () => {
     const api = createDemoClient();
     const file = { uri: 'file:///rec.m4a', mimeType: 'audio/mp4', name: 'rec.m4a' };

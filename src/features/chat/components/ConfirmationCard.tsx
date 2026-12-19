@@ -28,7 +28,7 @@ function useExpired(expiresAt: string) {
   return expired;
 }
 
-/** Bestätigungsanfrage des Agenten (z. B. „Ticket anlegen?“) mit Ausführen/Abbrechen. */
+/** Bestätigungsanfrage des Agenten (z. B. „Ticket anlegen?“) mit Ausführen/Abbrechen, bei MCP-Tools zusätzlich „Immer erlauben“. */
 export function ConfirmationCard({ confirmation }: { confirmation: ConfirmationRequest }) {
   const api = useApi();
   const { colors, font, radius } = useTheme();
@@ -91,27 +91,42 @@ export function ConfirmationCard({ confirmation }: { confirmation: ConfirmationR
           <Text style={[font.label, { color: colors.text, flex: 1 }]}>{decided.notice}</Text>
         </View>
       ) : (
-        <View style={styles.buttons}>
-          <Button
-            testID={`confirmation-deny-${confirmation.id}`}
-            title={confirmation.denyLabel}
-            variant="secondary"
-            size="sm"
-            disabled={inactive || (!!busy && busy !== 'deny')}
-            loading={busy === 'deny'}
-            onPress={() => decide('deny')}
-            style={styles.button}
-          />
-          <Button
-            testID={`confirmation-approve-${confirmation.id}`}
-            title={confirmation.approveLabel}
-            variant="primary"
-            size="sm"
-            disabled={inactive || (!!busy && busy !== 'approve')}
-            loading={busy === 'approve'}
-            onPress={() => decide('approve')}
-            style={styles.button}
-          />
+        <View style={styles.actions}>
+          <View style={styles.buttons}>
+            <Button
+              testID={`confirmation-deny-${confirmation.id}`}
+              title={confirmation.denyLabel}
+              variant="secondary"
+              size="sm"
+              disabled={inactive || (!!busy && busy !== 'deny')}
+              loading={busy === 'deny'}
+              onPress={() => decide('deny')}
+              style={styles.button}
+            />
+            <Button
+              testID={`confirmation-approve-${confirmation.id}`}
+              title={confirmation.approveLabel}
+              variant="primary"
+              size="sm"
+              disabled={inactive || (!!busy && busy !== 'approve')}
+              loading={busy === 'approve'}
+              onPress={() => decide('approve')}
+              style={styles.button}
+            />
+          </View>
+          {confirmation.alwaysLabel ? (
+            <Button
+              testID={`confirmation-always-${confirmation.id}`}
+              title={confirmation.alwaysLabel}
+              variant="secondary"
+              size="sm"
+              accessibilityHint={s.confirmationAlwaysHint}
+              disabled={inactive || (!!busy && busy !== 'always')}
+              loading={busy === 'always'}
+              onPress={() => decide('always')}
+              style={styles.always}
+            />
+          ) : null}
         </View>
       )}
       {error ? <Text style={[font.caption, { color: colors.danger }]}>{error}</Text> : null}
@@ -123,6 +138,8 @@ const styles = StyleSheet.create({
   card: { borderWidth: StyleSheet.hairlineWidth * 2, padding: 12, gap: 10 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   buttons: { flexDirection: 'row', gap: 8 },
+  actions: { gap: 8 },
   button: { flex: 1, minHeight: 44 },
+  always: { minHeight: 44 },
   result: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10 },
 });

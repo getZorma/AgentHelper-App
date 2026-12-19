@@ -63,6 +63,11 @@ export type ConfirmationRequest = {
   approveLabel: string;
   denyLabel: string;
   expiresAt: string;
+  /**
+   * Gesetzt, wenn die Person dieses Tool dauerhaft für sich freigeben kann („Immer erlauben“, nur bei MCP-Tools):
+   * dritter Button mit `decision: 'always'`. Ältere Server senden es nicht.
+   */
+  alwaysLabel?: string;
 };
 
 export type Message = {
@@ -92,7 +97,8 @@ export type SendResult = { clientId: string; userMessage: Message; replies: Mess
 /** `POST /messages/:id/report` – Antwort des Assistenten melden (anstößig oder falsch). Antwort: 204. */
 export type ReportRequest = { reason?: string };
 
-export type ConfirmationDecision = 'approve' | 'deny';
+/** `always`: ausführen und dieses Tool für die Person künftig ohne Rückfrage erlauben (nur mit `alwaysLabel`). */
+export type ConfirmationDecision = 'approve' | 'deny' | 'always';
 export type ConfirmationResult = {
   notice: string;
   settled: 'approved' | 'denied' | 'expired' | null;
