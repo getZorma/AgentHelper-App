@@ -4,19 +4,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, Icon, Text } from '@/components/ui';
 import { switchableAccounts, useServerSwitch } from '@/features/chat/switchServer';
-import { de } from '@/i18n/de';
+import { useStrings } from '@/i18n';
 import { checkServerCompat, useServerCompat } from '@/state/serverCompat';
 import { useAccounts, useSession } from '@/state/session';
 import { contentMaxWidth, useTheme } from '@/theme';
-
-const t = de.serverOutdated;
-const s = de.servers;
 
 /**
  * Prüft bei Anmeldung und jeder Rückkehr in die App, ob der Server passt. Wenn nicht, liegt eine Sperre über der
  * ganzen App: Hinweis, „Noch einmal prüfen“, bei weiteren angemeldeten Servern „Zu <Server> wechseln“ und „Abmelden“. Der Rest der App bleibt darunter unberührt.
  */
 export function ServerOutdatedGate() {
+  const { serverOutdated: t, servers: s } = useStrings();
   const status = useSession((s) => s.status);
   const problem = useServerCompat((s) => s.problem);
   const checking = useServerCompat((s) => s.checking);

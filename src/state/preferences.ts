@@ -8,9 +8,13 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 /** `voice` = Antworten vorlesen, wenn per Sprache gefragt wurde. */
 export type AutoPlayReplies = 'off' | 'voice' | 'always';
 
+/** Sprache der App; `system` = wie das Gerät (siehe `i18n/language.ts`). */
+export type LanguagePreference = 'system' | 'de' | 'en';
+
 export const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
 
 export type PreferenceValues = {
+  language: LanguagePreference;
   autoPlayReplies: AutoPlayReplies;
   playbackRate: number;
   sendOnEnter: boolean;
@@ -38,6 +42,7 @@ export type PreferencesState = PreferenceValues & {
 };
 
 export const DEFAULT_PREFERENCES: PreferenceValues = {
+  language: 'system',
   autoPlayReplies: 'voice',
   playbackRate: 1,
   // Mit Hardware-Tastatur (Web) sendet Enter; auf dem Handy macht Enter eine neue Zeile.
@@ -50,6 +55,7 @@ function sanitize(input: unknown): PreferenceValues {
   const v = (input && typeof input === 'object' ? input : {}) as Partial<PreferenceValues>;
   const rate = typeof v.playbackRate === 'number' && v.playbackRate >= 0.5 && v.playbackRate <= 2 ? v.playbackRate : null;
   return {
+    language: v.language === 'de' || v.language === 'en' ? v.language : 'system',
     autoPlayReplies:
       v.autoPlayReplies === 'off' || v.autoPlayReplies === 'voice' || v.autoPlayReplies === 'always'
         ? v.autoPlayReplies
@@ -81,7 +87,8 @@ export const usePreferences = create<PreferencesState>()(
       name: 'agenthelper.preferences',
       version: 1,
       storage: createJSONStorage(() => AsyncStorage),
-      partialize: ({ autoPlayReplies, playbackRate, sendOnEnter, aiNoticeAccepted, lastSeen }) => ({
+      partialize: ({ language, autoPlayReplies, playbackRate, sendOnEnter, aiNoticeAccepted, lastSeen }) => ({
+        language,
         autoPlayReplies,
         playbackRate,
         sendOnEnter,

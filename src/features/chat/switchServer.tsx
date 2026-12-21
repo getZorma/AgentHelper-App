@@ -6,13 +6,11 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Platform } from 'react-native';
 
 import { ConfirmDialog } from '@/components/ui';
-import { de } from '@/i18n/de';
+import { useStrings } from '@/i18n';
 import { useSession } from '@/state/session';
 
 import { useChatStore } from './store';
 import { showToast } from './toast';
-
-const s = de.servers;
 
 /** iOS zeigt ein Modal erst, wenn das vorige ganz geschlossen ist (Fade-Animation, ca. 300 ms). */
 const MODAL_CLOSE_MS = 400;
@@ -41,6 +39,8 @@ export function useServerSwitch(): {
   busy: boolean;
   dialog: ReactElement;
 } {
+  const str = useStrings();
+  const s = str.servers;
   const [pending, setPending] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -83,7 +83,7 @@ export function useServerSwitch(): {
       title={s.unsentTitle}
       message={s.unsentMessage}
       confirmLabel={s.unsentConfirm}
-      cancelLabel={de.common.cancel}
+      cancelLabel={str.common.cancel}
       destructive
       busy={busy}
       onConfirm={() => pending && void run(pending)}

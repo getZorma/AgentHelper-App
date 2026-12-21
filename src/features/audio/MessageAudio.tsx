@@ -12,6 +12,7 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, View, type LayoutCh
 import type { ApiClient } from '@/api/client';
 import type { AudioRef } from '@/api/types';
 import { Icon, Text } from '@/components/ui';
+import { useLanguage } from '@/i18n/language';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 
@@ -20,7 +21,7 @@ import { formatDuration, spokenDuration } from './format';
 import { pause, play, resume, seek, usePlayback } from './playback';
 import { audioGeneration, onAudioReset } from './reset';
 import { audioScope } from './scope';
-import { audioStrings as s } from './strings';
+import { audioStrings, useAudioStrings } from './strings';
 
 export type MessageAudioProps = { audio: AudioRef; localUri?: string };
 
@@ -47,9 +48,9 @@ async function remoteSource(api: ApiClient, audioId: string, scope: string): Pro
   if (cached) return { uri: cached };
   const gen = audioGeneration();
   const res = await fetch(url, { headers: api.authHeaders() });
-  if (!res.ok) throw new Error(s.audioLoadFailed);
+  if (!res.ok) throw new Error(audioStrings().audioLoadFailed);
   const blob = await res.blob();
-  if (gen !== audioGeneration()) throw new Error(s.audioLoadFailed); // Konto inzwischen gewechselt
+  if (gen !== audioGeneration()) throw new Error(audioStrings().audioLoadFailed); // Konto inzwischen gewechselt
   const blobUrl = URL.createObjectURL(blob);
   webBlobs.set(cacheKey, blobUrl);
   return { uri: blobUrl };
@@ -62,6 +63,8 @@ function localAvailable(uri: string | undefined): uri is string {
 }
 
 export function MessageAudio({ audio, localUri }: MessageAudioProps) {
+  const s = useAudioStrings();
+  const lang = useLanguage();
   const { colors, radius } = useTheme();
   const api = useApi();
   const scope = audioScope();
@@ -98,7 +101,7 @@ export function MessageAudio({ audio, localUri }: MessageAudioProps) {
       <Pressable
         onPress={onToggle}
         accessibilityRole="button"
-        accessibilityLabel={`${st.phase === 'playing' ? s.pause : s.play}: ${label}, ${spokenDuration(audio.durationMs)}`}
+        accessibilityLabel={`${st.phase === 'playing' ? s.pause : s.play}: ${label}, ${spokenDuration(audio.durationMs, lang)}`}
         accessibilityState={{ busy: st.phase === 'loading' }}
         hitSlop={8}
         style={({ pressed }) => [

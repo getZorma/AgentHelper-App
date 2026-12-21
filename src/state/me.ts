@@ -7,6 +7,7 @@ import { create } from 'zustand';
 
 import { ApiError } from '@/api/client';
 import type { Me } from '@/api/types';
+import { strings } from '@/i18n';
 
 import { getApi } from './session';
 
@@ -36,7 +37,7 @@ export function refreshMe(): Promise<void> {
       useMeStore.setState({ me, loading: false, error: null });
     } catch (e) {
       if (getApi() !== api) return;
-      useMeStore.setState({ loading: false, error: e instanceof ApiError ? e.message : 'Profil konnte nicht geladen werden.' });
+      useMeStore.setState({ loading: false, error: e instanceof ApiError ? e.message : strings().api.profileFailed });
     }
   })();
   inflight = run;

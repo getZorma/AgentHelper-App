@@ -6,7 +6,7 @@ import { useTheme } from '@/theme';
 import { Markdown } from '../markdown';
 import { formatDuration } from '../rows';
 import type { PendingItem } from '../store';
-import { chatStrings as s } from '../strings';
+import { useChatStrings } from '../strings';
 
 export function DateSeparator({ label }: { label: string }) {
   const { colors, font, radius } = useTheme();
@@ -47,6 +47,7 @@ export function PendingBubble({
   onResend(clientId: string): void;
   onDiscard(clientId: string): void;
 }) {
+  const s = useChatStrings();
   const { colors, font, radius } = useTheme();
   const failed = item.status === 'failed';
   const isAudio = item.kind !== 'text';
@@ -134,6 +135,7 @@ export function ListHeader({
   showBeginning?: boolean;
   onRetry(): void;
 }) {
+  const s = useChatStrings();
   const { colors, font } = useTheme();
   if (state === 'loading') {
     return (

@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import React from 'react';
 
 import { de } from '@/i18n/de';
+import { en } from '@/i18n/en';
+import { usePreferences } from '@/state/preferences';
 import { useSession, type Account } from '@/state/session';
 
 import SettingsScreen from '../settings';
@@ -92,5 +94,20 @@ describe('SettingsScreen – Server', () => {
     });
     await fireEvent.press(screen.getByTestId('settings-add-server'));
     expect(mockRouter.push).toHaveBeenLastCalledWith('/add-server');
+  });
+});
+
+describe('SettingsScreen – Sprache', () => {
+  afterEach(() => usePreferences.getState().set({ language: 'system' }));
+
+  it('schaltet die Oberfläche sofort auf Englisch und zurück', async () => {
+    await render(<SettingsScreen />);
+    expect(screen.getByText(de.settings.title)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('settings-language-en'));
+    expect(usePreferences.getState().language).toBe('en');
+    expect(screen.getByText(en.settings.title)).toBeTruthy();
+    expect(screen.getByText(en.servers.add)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('settings-language-system'));
+    expect(screen.getByText(de.settings.title)).toBeTruthy();
   });
 });

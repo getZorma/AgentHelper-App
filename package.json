@@ -112,6 +112,7 @@
         ],
         "moduleNameMapper": {
           "^react-native$": "<rootDir>/tools/__tests__/helpers/react-native-stub.ts",
+          "^expo-localization$": "<rootDir>/tools/__tests__/helpers/expo-localization-stub.ts",
           "^@/(.*)$": "<rootDir>/src/$1"
         },
         "transform": {

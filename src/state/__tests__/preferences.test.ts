@@ -1,3 +1,4 @@
+import { formatNumber, getLanguage, strings } from '@/i18n';
 import { DEFAULT_PREFERENCES, usePreferences } from '../preferences';
 
 beforeEach(() => usePreferences.setState({ ...DEFAULT_PREFERENCES }));
@@ -44,5 +45,27 @@ describe('usePreferences', () => {
     // Unsinnig lange Schlüssel sind keine von uns
     usePreferences.getState().set({ lastSeen: { [`https://${'x'.repeat(500)}.de#u:a`]: '1', [keys[0]]: '7' } });
     expect(usePreferences.getState().lastSeen).toEqual({ [keys[0]]: '7' });
+  });
+
+  it('language: nur system, de oder en', () => {
+    const { set } = usePreferences.getState();
+    set({ language: 'en' });
+    expect(usePreferences.getState().language).toBe('en');
+    set({ language: 'fr' as never });
+    expect(usePreferences.getState().language).toBe('system');
+  });
+});
+
+describe('Sprache', () => {
+  afterEach(() => usePreferences.getState().set({ language: 'system' }));
+
+  it('„Wie Gerät“ folgt der Gerätesprache, sonst gilt die Wahl', () => {
+    expect(getLanguage()).toBe('de'); // Gerät im Test: de-DE
+    usePreferences.getState().set({ language: 'en' });
+    expect(getLanguage()).toBe('en');
+    expect(strings().settings.title).toBe('Settings');
+    expect(formatNumber(1.25)).toBe('1.25');
+    usePreferences.getState().set({ language: 'de' });
+    expect(formatNumber(1.25)).toBe('1,25');
   });
 });

@@ -17,7 +17,7 @@ import type { Platform as ApiPlatform, User } from '@/api/types';
 // Nur das kleine Reset-Modul: `features/audio` (Index) importiert diese Datei – das wäre ein Import-Zyklus.
 import { clearAudioCache } from '@/features/audio/reset';
 import { useChatStore } from '@/features/chat/store';
-import { de } from '@/i18n/de';
+import { strings } from '@/i18n';
 
 import { resetMe } from './me';
 import { forgetAccountPreferences } from './preferences';
@@ -105,7 +105,7 @@ export type SessionState = {
 /** Mehr als {@link MAX_ACCOUNTS} Konten gehen nicht. Ein `ApiError`, damit der Login die Meldung wie jede andere zeigt. */
 export class TooManyAccountsError extends ApiError {
   constructor() {
-    super(de.servers.limitReached(MAX_ACCOUNTS), 0);
+    super(strings().servers.limitReached(MAX_ACCOUNTS), 0);
     this.name = 'TooManyAccountsError';
     Object.setPrototypeOf(this, TooManyAccountsError.prototype);
   }
@@ -357,7 +357,7 @@ export function deviceLabel(): string {
   }
   const name = Device.deviceName ?? Device.modelName ?? Device.designName;
   if (name) return name.slice(0, 100);
-  return Platform.OS === 'ios' ? 'iPhone' : 'Android-Gerät';
+  return Platform.OS === 'ios' ? 'iPhone' : strings().api.androidDevice;
 }
 
 // --- Aufräumen bei Ab- und Ummeldung --------------------------------------------------------------------------------
@@ -650,7 +650,7 @@ function sessionBound(client: ApiClient, boundTo: number): ApiClient {
       if (!(result instanceof Promise)) return result;
       // Nur Ergebnisse verwerfen – Fehler (z. B. das 401, das die Abmeldung selbst ausgelöst hat) unverändert weitergeben.
       return result.then((data) => {
-        if (epoch !== boundTo) throw new ApiError('Die Sitzung wurde beendet.', 0, undefined, 'aborted');
+        if (epoch !== boundTo) throw new ApiError(strings().api.sessionEnded, 0, undefined, 'aborted');
         return data;
       });
     };

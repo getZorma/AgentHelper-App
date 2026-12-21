@@ -113,3 +113,9 @@ jest.mock('@shopify/flash-list', () => {
   const { useState } = require('react');
   return { useLayoutState: useState, useRecyclingState: useState };
 });
+
+// --- Sprache: Tests prüfen die deutschen Texte (Einstellung „Wie Gerät“ → Deutsch) ---
+jest.mock('expo-localization', () => ({
+  getLocales: () => [{ languageTag: 'de-DE', languageCode: 'de', regionCode: 'DE' }],
+  useLocales: () => [{ languageTag: 'de-DE', languageCode: 'de', regionCode: 'DE' }],
+}));

@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '@/components/ui';
 import { useTheme } from '@/theme';
 
-import { chatStrings as s } from '../strings';
+import { useChatStrings } from '../strings';
 
 /** Begrüßung bei leerem Verlauf mit Beispielfragen zum Antippen. */
 export function EmptyState({
@@ -15,6 +15,7 @@ export function EmptyState({
   hasAgent: boolean;
   onSuggestion(text: string): void;
 }) {
+  const s = useChatStrings();
   const { colors, font, radius } = useTheme();
   return (
     <View style={styles.wrap}>

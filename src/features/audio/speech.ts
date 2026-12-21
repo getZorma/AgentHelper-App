@@ -18,7 +18,7 @@ import { ttsFile } from './files';
 import { currentKey, play, setRate, stop, type PlayOutcome } from './playback';
 import { audioGeneration, onAudioReset } from './reset';
 import { audioScope } from './scope';
-import { audioStrings as s } from './strings';
+import { audioStrings } from './strings';
 
 /** Wiedergabeschlüssel – mit Konto-Scope, weil Nachrichten-IDs auf jedem Server vorkommen. */
 export const speechKey = (messageId: string, scope: string = audioScope()) => `speech:${scope}:${messageId}`;
@@ -41,7 +41,7 @@ onAudioReset(() => {
   inflight.clear();
 });
 
-const resetError = () => new ApiError(s.speakFailed, 0, undefined, 'aborted');
+const resetError = () => new ApiError(audioStrings().speakFailed, 0, undefined, 'aborted');
 
 async function errorFrom(res: { status: number; text(): Promise<string> }, api: ApiClient): Promise<Error> {
   let body: Partial<ApiErrorBody> = {};
@@ -54,8 +54,8 @@ async function errorFrom(res: { status: number; text(): Promise<string> }, api: 
     // Über einen normalen API-Aufruf läuft die zentrale Abmeldung (onUnauthorized) der Sitzung.
     void api.me().catch(() => {});
   }
-  if (body.code === 'speech_not_configured') return new ApiError(s.speechNotConfigured, res.status, body.code);
-  return new ApiError(typeof body.error === 'string' && body.error ? body.error : s.speakFailed, res.status, body.code);
+  if (body.code === 'speech_not_configured') return new ApiError(audioStrings().speechNotConfigured, res.status, body.code);
+  return new ApiError(typeof body.error === 'string' && body.error ? body.error : audioStrings().speakFailed, res.status, body.code);
 }
 
 async function download(api: ApiClient, messageId: string, scope: string): Promise<string> {
@@ -71,7 +71,7 @@ async function download(api: ApiClient, messageId: string, scope: string): Promi
     try {
       res = await fetch(url, { headers });
     } catch {
-      throw new ApiError(s.speakFailed, 0, undefined, 'network');
+      throw new ApiError(audioStrings().speakFailed, 0, undefined, 'network');
     }
     if (!res.ok) throw await errorFrom(res, api);
     const blob = await res.blob();
@@ -91,7 +91,7 @@ async function download(api: ApiClient, messageId: string, scope: string): Promi
   try {
     res = await expoFetch(url, { headers });
   } catch {
-    throw new ApiError(s.speakFailed, 0, undefined, 'network');
+    throw new ApiError(audioStrings().speakFailed, 0, undefined, 'network');
   }
   if (!res.ok) throw await errorFrom(res, api);
   let bytes: Uint8Array;
@@ -99,7 +99,7 @@ async function download(api: ApiClient, messageId: string, scope: string): Promi
     bytes = new Uint8Array(await res.arrayBuffer());
     if (!bytes.byteLength) throw new Error('leer');
   } catch {
-    throw new ApiError(s.speakFailed, 0, undefined, 'network');
+    throw new ApiError(audioStrings().speakFailed, 0, undefined, 'network');
   }
   // Nach einem Reset (Kontowechsel/Abmelden) nichts mehr schreiben – das Verzeichnis wurde gerade geleert.
   if (gen !== audioGeneration()) throw resetError();
@@ -121,7 +121,7 @@ async function download(api: ApiClient, messageId: string, scope: string): Promi
     } catch {
       // egal
     }
-    throw new ApiError(s.speakFailed, 0, undefined, 'network');
+    throw new ApiError(audioStrings().speakFailed, 0, undefined, 'network');
   }
   return file.uri;
 }
@@ -144,7 +144,7 @@ export function loadSpeech(api: ApiClient, messageId: string): Promise<string> {
 async function speechSource(api: ApiClient, messageId: string): Promise<AudioSource> {
   if (isDemoClient(api)) {
     const asset = api.speechAsset(messageId);
-    if (asset == null) throw new ApiError(s.speakFailed, 404, 'not_found');
+    if (asset == null) throw new ApiError(audioStrings().speakFailed, 404, 'not_found');
     return asset;
   }
   return { uri: await loadSpeech(api, messageId) };
@@ -158,7 +158,7 @@ export function speakMessage(messageId: string, api: ApiClient | null = getApi()
     key: speechKey(messageId),
     source: () => speechSource(api, messageId),
     rate: usePreferences.getState().playbackRate,
-    playbackError: s.speakFailed,
+    playbackError: audioStrings().speakFailed,
   });
 }
 
@@ -200,7 +200,7 @@ export function maybeAutoPlay(replies: Message[], o: { triggeredByVoice: boolean
         key,
         source: () => speechSource(api, id),
         rate: usePreferences.getState().playbackRate,
-        playbackError: s.speakFailed,
+        playbackError: audioStrings().speakFailed,
       });
       if (outcome !== 'finished') return;
     }

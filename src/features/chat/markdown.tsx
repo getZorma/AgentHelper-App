@@ -14,7 +14,7 @@ import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type 
 
 import { useTheme, type Theme } from '@/theme';
 
-import { chatStrings as s } from './strings';
+import { useChatStrings } from './strings';
 
 export type MarkdownTone = 'user' | 'assistant';
 
@@ -156,6 +156,7 @@ function renderInline(tokens: Token[] | undefined, ctx: Ctx, keyPrefix = 'i'): R
 // ---------------------------------------------------------------- Blöcke
 
 function CodeBlock({ code, lang, ctx }: { code: string; lang?: string; ctx: Ctx }) {
+  const s = useChatStrings();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
@@ -338,6 +339,7 @@ export function tableColumnWidths(table: Tokens.Table, fontSize: number): number
  * Scrollbalken und ein Hinweis, dass es weitergeht.
  */
 function MarkdownTable({ table, ctx }: { table: Tokens.Table; ctx: Ctx }) {
+  const s = useChatStrings();
   const fontSize = ctx.base.fontSize ?? 16;
   const widths = useMemo(() => tableColumnWidths(table, fontSize), [table, fontSize]);
   const contentWidth = widths.reduce((a, b) => a + b, 0);

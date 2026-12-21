@@ -31,7 +31,7 @@ import type { Message } from '@/api/types';
 import { AiNotice, useAiNoticeNeeded } from '@/features/chat/components/AiNotice';
 import { buildRows, type Row } from '@/features/chat/rows';
 import { useActiveChat, useChatStore } from '@/features/chat/store';
-import { chatStrings as s } from '@/features/chat/strings';
+import { useChatStrings } from '@/features/chat/strings';
 import { ChatToast } from '@/features/chat/toast';
 import { adoptUnseenChats, hasUnread, markSeen } from '@/features/chat/unread';
 import { useChatSync, useSendText } from '@/features/chat/useChat';
@@ -175,9 +175,12 @@ function AgentChat({ chat }: { chat: string }) {
   const typing = pending.some((p) => p.status === 'sending') || awaiting !== null;
   const currentAgentName = agent?.name ?? null;
 
+  const s = useChatStrings();
+  // `s` als Abhängigkeit: Datumszeilen folgen einem Sprachwechsel.
   const rows = useMemo(
     () => buildRows({ messages, pending, notices, typing, typingAgentName: currentAgentName }),
-    [messages, pending, notices, typing, currentAgentName],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [messages, pending, notices, typing, currentAgentName, s],
   );
 
   // Steht der Verlauf am Ende, bleibt er dort – auch wenn die letzte Antwort nach dem ersten Messen noch wächst
@@ -334,7 +337,7 @@ function AgentChat({ chat }: { chat: string }) {
               icon="arrow-down"
               variant="tinted"
               size="sm"
-              accessibilityLabel="Zum Ende springen"
+              accessibilityLabel={s.scrollToEnd}
               onPress={scrollToEnd}
             />
           </View>

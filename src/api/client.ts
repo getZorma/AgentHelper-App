@@ -8,6 +8,7 @@
  */
 import { Platform } from 'react-native';
 
+import { strings } from '@/i18n';
 import {
   API_PREFIX,
   API_VERSION,
@@ -24,6 +25,7 @@ import {
   type SendResult,
   type ServerInfo,
 } from './types';
+import { MIN_SERVER_VERSION } from './version';
 
 /** Zeitlimit für normale Aufrufe. */
 export const DEFAULT_TIMEOUT_MS = 30_000;
@@ -31,14 +33,6 @@ export const DEFAULT_TIMEOUT_MS = 30_000;
 export const LONG_TIMEOUT_MS = 240_000;
 
 export type ApiErrorKind = 'http' | 'network' | 'timeout' | 'aborted' | 'invalid_response';
-
-export const API_ERROR_TEXT = {
-  network: 'Der Server ist nicht erreichbar. Prüfe deine Internetverbindung.',
-  timeout: 'Der Server hat zu lange nicht geantwortet. Versuche es gleich noch einmal.',
-  aborted: 'Abgebrochen.',
-  invalidResponse: 'Der Server hat unerwartet geantwortet.',
-  http: (status: number) => `Das hat nicht geklappt (Fehler ${status}).`,
-} as const;
 
 export class ApiError extends Error {
   /** HTTP-Status; 0, wenn gar keine Antwort ankam. */
@@ -140,7 +134,7 @@ type RequestOptions = {
 async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', json, form, headers = {}, signal, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
 
-  if (signal?.aborted) throw new ApiError(API_ERROR_TEXT.aborted, 0, undefined, 'aborted');
+  if (signal?.aborted) throw new ApiError(strings().api.aborted, 0, undefined, 'aborted');
 
   const controller = new AbortController();
   let timedOut = false;
@@ -165,18 +159,18 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
         signal: controller.signal,
       });
     } catch {
-      if (timedOut) throw new ApiError(API_ERROR_TEXT.timeout, 0, undefined, 'timeout');
-      if (signal?.aborted) throw new ApiError(API_ERROR_TEXT.aborted, 0, undefined, 'aborted');
-      throw new ApiError(API_ERROR_TEXT.network, 0, undefined, 'network');
+      if (timedOut) throw new ApiError(strings().api.timeout, 0, undefined, 'timeout');
+      if (signal?.aborted) throw new ApiError(strings().api.aborted, 0, undefined, 'aborted');
+      throw new ApiError(strings().api.network, 0, undefined, 'network');
     }
 
     let text = '';
     try {
       text = response.status === 204 ? '' : await response.text();
     } catch {
-      if (timedOut) throw new ApiError(API_ERROR_TEXT.timeout, 0, undefined, 'timeout');
-      if (signal?.aborted) throw new ApiError(API_ERROR_TEXT.aborted, 0, undefined, 'aborted');
-      throw new ApiError(API_ERROR_TEXT.network, 0, undefined, 'network');
+      if (timedOut) throw new ApiError(strings().api.timeout, 0, undefined, 'timeout');
+      if (signal?.aborted) throw new ApiError(strings().api.aborted, 0, undefined, 'aborted');
+      throw new ApiError(strings().api.network, 0, undefined, 'network');
     }
 
     let body: unknown;
@@ -192,13 +186,13 @@ async function request<T>(url: string, options: RequestOptions = {}): Promise<T>
 
     if (!response.ok) {
       const err = (parsed && body && typeof body === 'object' ? body : {}) as Partial<ApiErrorBody>;
-      const message = typeof err.error === 'string' && err.error ? err.error : API_ERROR_TEXT.http(response.status);
+      const message = typeof err.error === 'string' && err.error ? err.error : strings().api.http(response.status);
       const code = typeof err.code === 'string' ? (err.code as ApiErrorCode) : undefined;
       throw new ApiError(message, response.status, code, 'http');
     }
 
     if (!text) return undefined as T;
-    if (!parsed) throw new ApiError(API_ERROR_TEXT.invalidResponse, response.status, undefined, 'invalid_response');
+    if (!parsed) throw new ApiError(strings().api.invalidResponse, response.status, undefined, 'invalid_response');
     return body as T;
   } finally {
     clearTimeout(timer);
@@ -215,11 +209,7 @@ export function fetchServerInfo(baseUrl: string): Promise<ServerInfo> {
   return request<ServerInfo>(apiUrl(normalizeBaseUrl(baseUrl), '/info'));
 }
 
-/**
- * Älteste Server-Version, mit der diese App richtig arbeitet. Ab 0.12.0 hat jeder Agent seinen eigenen Chat
- * (`agent` an `/messages`); ältere Server ignorieren das Feld und zeigten in jedem Chat denselben Verlauf.
- */
-export const MIN_SERVER_VERSION = '0.12.0';
+export { MIN_SERVER_VERSION };
 
 function parseVersion(v: string): number[] | null {
   const m = /^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(v.trim());
@@ -285,7 +275,7 @@ async function appendFile(form: FormData, field: string, file: UploadFile): Prom
     try {
       blob = await (await fetch(file.uri)).blob();
     } catch {
-      throw new ApiError('Die Aufnahme konnte nicht gelesen werden.', 0, undefined, 'invalid_response');
+      throw new ApiError(strings().api.audioUnreadable, 0, undefined, 'invalid_response');
     }
     const typed = blob.type === file.mimeType ? blob : blob.slice(0, blob.size, file.mimeType);
     form.append(field, typed, file.name);

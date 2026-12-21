@@ -8,7 +8,11 @@ Benutzername, Passwort (oder „Ohne Server ausprobieren“ = Demo-Modus) – da
 gleichzeitig, genau eins ist aktiv; gewechselt wird ohne neues Passwort.
 
 - Schnittstelle: [docs/api-contract.md](docs/api-contract.md), Typen in `src/api/types.ts`.
-- UI-Sprache: Deutsch (Texte zentral in `src/i18n/de.ts`), Du-Form, kurz und freundlich.
+- UI-Sprachen: Deutsch und Englisch (Einstellung „Sprache“: Wie Gerät / Deutsch / English; Gerät nicht Deutsch → Englisch).
+  Deutsch Du-Form, beide kurz und freundlich. Jeder Text existiert in beiden Sprachen: global `src/i18n/de.ts` + `en.ts`,
+  Features in ihren `strings.ts` (`{ de, en }`). In Komponenten `useStrings()` / `useChatStrings()` / `useAudioStrings()`,
+  außerhalb von React `strings()` / `chatStrings()` / `audioStrings()` beim Aufruf – nie auf Modulebene auflösen
+  (siehe `src/i18n/language.ts`). Der Demo-Modus hat Inhalte und Sprachdateien je Sprache.
 - Bundle-ID / Paketname: `com.zorma.agenthelper`. Releases über GitHub Actions + fastlane (siehe `docs/release.md`).
 - Releases niemals selbstständig taggen. Immer in Feature-Branches arbeiten, nie direkt auf `main` committen.
 
@@ -46,7 +50,7 @@ src/components/ui/       Grundbausteine (Button, IconButton, TextField, Screen, 
 src/features/chat/       Nachrichtenliste, Blasen, Markdown, Eingabe, Bestätigungen, Agentenwahl, ServerSheet (Server-Menü),
                          servers.ts (Anzeige + Abfrage der anderen Server), unread.ts, store.ts
 src/features/audio/      Aufnahme, Diktat, Sprachnachricht, Wiedergabe, Vorlesen (TTS)
-src/i18n/de.ts           alle Texte
+src/i18n/                language.ts (Sprache, useLocalized/localized), index.ts (useStrings/strings), de.ts + en.ts
 tools/mock-server.ts     Mock der App-API (Node 26, ohne Abhängigkeiten; zweite Instanz per `PORT`/`MOCK_NAME`)
 ```
 
@@ -105,7 +109,7 @@ Konto markiert nur dieses. `switchAccount` auf ein abgelaufenes Konto führt in 
 Kontowechsel neu.
 Der Navigator in `_layout.tsx` rendert erst nach `restore()` – so bleiben direkt aufgerufene Routen (`/settings`, `/record`) erhalten.
 
-`src/state/preferences.ts` – `usePreferences` (zustand, persistiert): `{ autoPlayReplies: 'off' | 'voice' | 'always',
+`src/state/preferences.ts` – `usePreferences` (zustand, persistiert): `{ language: 'system' | 'de' | 'en', autoPlayReplies: 'off' | 'voice' | 'always',
 playbackRate: number, sendOnEnter: boolean, aiNoticeAccepted: string[], lastSeen: Record<string, string>, set(patch) }`. `voice` = Antworten vorlesen, wenn per
 Sprache gefragt. `aiNoticeAccepted`: Server, für die der Hinweis „Deine Daten und die KI“ (Apple 5.1.2(i)) bestätigt wurde.
 `lastSeen`: je Chat (`<scope>:<agent-slug>`, `scope` = `chatScope(baseUrl, userId)`, also je Server + Person) die zuletzt gesehene

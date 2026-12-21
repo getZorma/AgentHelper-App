@@ -10,7 +10,7 @@ import { Button, Icon, Text, TextField, type IconName } from '@/components/ui';
 import { useApi } from '@/state/session';
 import { useTheme } from '@/theme';
 
-import { chatStrings as s } from '../strings';
+import { chatStrings, useChatStrings } from '../strings';
 import { showToast } from '../toast';
 
 /** Text, den „Kopieren“ übernimmt: bei Sprachnachrichten ohne Text das Transkript. */
@@ -21,7 +21,7 @@ export function copyableText(message: Message): string {
 export async function copyMessage(message: Message) {
   await Clipboard.setStringAsync(copyableText(message));
   if (Platform.OS !== 'web') Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-  showToast(s.copied);
+  showToast(chatStrings().copied);
 }
 
 /**
@@ -30,6 +30,7 @@ export async function copyMessage(message: Message) {
  * Mit `key={message.id}` einbinden, damit jede Nachricht wieder mit dem Menü beginnt.
  */
 export function MessageActions({ message, onClose }: { message: Message | null; onClose(): void }) {
+  const s = useChatStrings();
   const api = useApi();
   const { colors, radius, spacing } = useTheme();
   const insets = useSafeAreaInsets();

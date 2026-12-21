@@ -12,7 +12,7 @@ import { useTheme } from '@/theme';
 import { Markdown } from '../markdown';
 import { formatTime } from '../rows';
 import { activeChat, useChatStore } from '../store';
-import { chatStrings as s } from '../strings';
+import { useChatStrings } from '../strings';
 
 /** Wird true, sobald `expiresAt` erreicht ist (rendert dann von selbst neu). */
 function useExpired(expiresAt: string) {
@@ -30,6 +30,7 @@ function useExpired(expiresAt: string) {
 
 /** Bestätigungsanfrage des Agenten (z. B. „Ticket anlegen?“) mit Ausführen/Abbrechen, bei MCP-Tools zusätzlich „Immer erlauben“. */
 export function ConfirmationCard({ confirmation }: { confirmation: ConfirmationRequest }) {
+  const s = useChatStrings();
   const api = useApi();
   const { colors, font, radius } = useTheme();
   const decided = useChatStore((st) => st.decided[confirmation.id]);
