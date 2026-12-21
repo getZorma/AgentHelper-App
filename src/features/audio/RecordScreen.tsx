@@ -10,19 +10,22 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { Button, ConfirmDialog, Header, Icon, IconButton, Screen, Text, TextField } from '@/components/ui';
 import { useChatStore } from '@/features/chat/store';
+import { useLanguage } from '@/i18n/language';
 import { useTheme } from '@/theme';
 
 import { deleteLocalAudio } from './files';
 import { formatDuration, formatLimit, spokenDuration } from './format';
 import { pause as pausePlayback, play, resume as resumePlayback, stop as stopPlayback, usePlayback } from './playback';
 import { retryAudioPending, sendAudioMessage } from './send';
-import { audioStrings as s } from './strings';
+import { useAudioStrings } from './strings';
 import { useRecorder, type AutoStopReason, type RecordingResult } from './useRecorder';
 import { Waveform } from './Waveform';
 
 type Sending = { clientId: string; status: 'sending' | 'failed'; error?: string };
 
 export function RecordScreen() {
+  const s = useAudioStrings();
+  const lang = useLanguage();
   const { colors, spacing, radius } = useTheme();
   const router = useRouter();
   const navigation = useNavigation();
@@ -49,7 +52,7 @@ export function RecordScreen() {
   }
 
   function onAutoStop(reason: AutoStopReason, r: RecordingResult | null) {
-    if (reason === 'limit') setNotice(s.limitReached(formatLimit(Math.round(recorder.limitMs / 1000))));
+    if (reason === 'limit') setNotice(s.limitReached(formatLimit(Math.round(recorder.limitMs / 1000), lang)));
     else if (reason === 'size') setNotice(s.sizeReached);
     else setNotice(s.recordFailed);
     if (r && r.durationMs > 500) keepResult(r);
@@ -270,13 +273,13 @@ export function RecordScreen() {
         <Text
           style={[styles.bigTimer, { color: colors.text }]}
           accessibilityRole="timer"
-          accessibilityLabel={spokenDuration(recorder.durationMs)}
+          accessibilityLabel={spokenDuration(recorder.durationMs, lang)}
         >
           {formatDuration(recorder.durationMs)}
         </Text>
         <Waveform levels={recorder.levels} bars={48} height={64} muted={paused} />
         <Text variant="caption" color="textSubtle" align="center">
-          {recorder.interrupted ? s.interruptedHint : `${s.recordBackgroundHint} ${s.recordMax(formatLimit(Math.round(recorder.limitMs / 1000)))}.`}
+          {recorder.interrupted ? s.interruptedHint : `${s.recordBackgroundHint} ${s.recordMax(formatLimit(Math.round(recorder.limitMs / 1000), lang))}.`}
         </Text>
       </View>
     );
@@ -310,7 +313,7 @@ export function RecordScreen() {
         </Text>
         {!unavailable ? (
           <Text variant="caption" color="textSubtle" align="center">
-            {`${s.recordBackgroundHint} ${s.recordMax(formatLimit(Math.round(recorder.limitMs / 1000)))}.`}
+            {`${s.recordBackgroundHint} ${s.recordMax(formatLimit(Math.round(recorder.limitMs / 1000), lang))}.`}
           </Text>
         ) : null}
       </View>

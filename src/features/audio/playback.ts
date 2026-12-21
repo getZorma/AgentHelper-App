@@ -13,6 +13,7 @@ import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 
 import { onRecordingChange, isRecordingActive, setMode } from './audioMode';
+import { audioStrings } from './strings';
 
 export type PlaybackPhase = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
 export type PlayOutcome = 'finished' | 'stopped' | 'error';
@@ -167,7 +168,7 @@ export function play(req: PlayRequest): Promise<PlayOutcome> {
       rate: clampRate(req.rate ?? 1),
       rateApplied: false,
       lockScreen: false,
-      playbackError: req.playbackError ?? 'Die Wiedergabe hat nicht geklappt.',
+      playbackError: req.playbackError ?? audioStrings().playbackFailed,
       loadTimer: null,
       resolve,
       removeListener: null,

@@ -1,10 +1,11 @@
 /**
- * Globale Texte der App (Deutsch, Du-Form, kurz und freundlich). Features halten ihre eigenen Texte
- * in ihren Ordnern (z. B. src/features/chat/strings.ts).
+ * Globale Texte der App auf Deutsch (Du-Form, kurz und freundlich); englisch in `en.ts` (gleiche Struktur, Typ
+ * `Strings`). Features halten ihre eigenen Texte in ihren Ordnern (z. B. src/features/chat/strings.ts).
+ * Nutzen über `useStrings()` / `strings()` aus `@/i18n` – nie direkt importieren (außer in Tests).
  *
  * Regeln: Buttons sagen, was passiert. Fehler sagen, was los ist und was hilft – ohne Entschuldigung.
  */
-import { MIN_SERVER_VERSION } from '@/api/client';
+import { MIN_SERVER_VERSION } from '@/api/version';
 import { SERVER_URL_EXAMPLE } from '@/config';
 
 export const de = {
@@ -15,6 +16,20 @@ export const de = {
     cancel: 'Abbrechen',
     retry: 'Noch einmal versuchen',
     loading: 'Lädt …',
+    jumpToEnd: 'Zum Ende springen',
+  },
+
+  /** Fehler des HTTP-Clients (`api/client.ts`) und Sitzungsfehler. */
+  api: {
+    network: 'Der Server ist nicht erreichbar. Prüfe deine Internetverbindung.',
+    timeout: 'Der Server hat zu lange nicht geantwortet. Versuche es gleich noch einmal.',
+    aborted: 'Abgebrochen.',
+    invalidResponse: 'Der Server hat unerwartet geantwortet.',
+    http: (status: number) => `Das hat nicht geklappt (Fehler ${status}).`,
+    audioUnreadable: 'Die Aufnahme konnte nicht gelesen werden.',
+    sessionEnded: 'Die Sitzung wurde beendet.',
+    profileFailed: 'Profil konnte nicht geladen werden.',
+    androidDevice: 'Android-Gerät',
   },
 
   login: {
@@ -92,6 +107,11 @@ export const de = {
     playbackRateSpoken: (rate: string) => `${rate}-fache Geschwindigkeit`,
     speechUnavailable: 'Auf diesem Server ist das Vorlesen nicht eingerichtet. Deine Administration kann es im Dashboard einschalten.',
 
+    languageSection: 'Sprache',
+    languageLabel: 'Sprache der App',
+    languageOptions: { system: 'Wie Gerät', de: 'Deutsch', en: 'English' },
+    languageHint: 'Die Antworten der Agenten kommen vom Server und können in einer anderen Sprache sein.',
+
     input: 'Eingabe',
     sendOnEnter: 'Mit Enter senden',
     sendOnEnterHint: 'Umschalt + Enter fügt eine neue Zeile ein.',
@@ -159,9 +179,6 @@ export const de = {
     message: 'Die App konnte diese Seite nicht anzeigen. Starte sie neu, wenn das öfter passiert.',
     retry: 'Seite neu laden',
   },
-} as const;
+};
 
-/** Dezimalzahl in deutscher Schreibweise (1.25 → „1,25“). */
-export function formatNumber(value: number): string {
-  return String(value).replace('.', ',');
-}
+export type Strings = typeof de;

@@ -9,7 +9,7 @@ import { usePreferences, usePreferencesHydrated } from '@/state/preferences';
 import { useSession } from '@/state/session';
 import { useTheme } from '@/theme';
 
-import { chatStrings as s } from '../strings';
+import { useChatStrings } from '../strings';
 
 /**
  * Muss der Hinweis „Deine Daten und die KI“ für diesen Server noch gezeigt werden? Einmal pro Server nach dem
@@ -33,6 +33,7 @@ export function useAiNoticeNeeded(): { needed: boolean; accept(): void } {
  * Einstellungen jederzeit wieder einsehbar (`mode="view"`).
  */
 export function AiNotice({ visible, onAccept, mode = 'accept' }: { visible: boolean; onAccept(): void; mode?: 'accept' | 'view' }) {
+  const s = useChatStrings();
   const { colors, radius, spacing } = useTheme();
   const baseUrl = useSession((st) => st.baseUrl);
   const host = baseUrl ? hostOf(baseUrl) : '';

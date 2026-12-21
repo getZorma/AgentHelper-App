@@ -8,11 +8,11 @@ import { isDemoBaseUrl } from '@/api/demo/client';
 import { Button, Icon, IconButton } from '@/components/ui';
 import { focusRing, webCursor, type PressState } from '@/components/ui/pressable';
 import { MAX_ACCOUNTS, useAccounts, useActiveAccount, useSession, type Account } from '@/state/session';
-import { de } from '@/i18n/de';
+import { useStrings } from '@/i18n';
 import { useTheme } from '@/theme';
 
 import { checkOtherServers, serverDetail, useOtherServerUnread, useServerUnread } from '../servers';
-import { chatStrings as s } from '../strings';
+import { useChatStrings } from '../strings';
 import { useServerSwitch } from '../switchServer';
 
 type Router = ReturnType<typeof useRouter>;
@@ -35,6 +35,7 @@ export function openServerLogin(router: Router, account?: Account): void {
  * anderen Server eine Antwort wartet.
  */
 export function ServerButton({ onPress }: { onPress(): void }) {
+  const s = useChatStrings();
   const { colors, font, radius } = useTheme();
   const accounts = useAccounts();
   const active = useActiveAccount();
@@ -91,6 +92,8 @@ export function ServerButton({ onPress }: { onPress(): void }) {
  * mit „Neu anmelden“, unten „Server hinzufügen“ und „Server verwalten“ (Einstellungen: umbenennen, abmelden).
  */
 export function ServerSheet({ visible, onClose }: { visible: boolean; onClose(): void }) {
+  const s = useChatStrings();
+  const t = useStrings();
   const { colors, font, radius } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -190,7 +193,7 @@ export function ServerSheet({ visible, onClose }: { visible: boolean; onClose():
                       {a.label}
                     </Text>
                     <Text style={[font.caption, { color: colors.textMuted }]} numberOfLines={1}>
-                      {isDemoBaseUrl(a.baseUrl) ? de.servers.demoHost : serverDetail(a)}
+                      {isDemoBaseUrl(a.baseUrl) ? t.servers.demoHost : serverDetail(a)}
                     </Text>
                     {expired ? (
                       <Text testID={`server-expired-${a.id}`} style={[font.caption, { color: colors.warning }]} numberOfLines={1}>

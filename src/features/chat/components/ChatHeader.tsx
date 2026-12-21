@@ -4,7 +4,7 @@ import type { AgentSummary, Me } from '@/api/types';
 import { Icon, IconButton } from '@/components/ui';
 import { useTheme } from '@/theme';
 
-import { chatStrings as s } from '../strings';
+import { useChatStrings } from '../strings';
 import { ServerButton } from './ServerSheet';
 
 /**
@@ -29,6 +29,7 @@ export function ChatHeader({
   onPickServer?(): void;
   onSettings(): void;
 }) {
+  const s = useChatStrings();
   const { colors, font, radius } = useTheme();
   const name = agent?.name ?? (me ? (me.agents.length ? s.headerFallback : s.noAgent) : s.headerFallback);
   const canPick = (me?.agents.length ?? 0) > 0;

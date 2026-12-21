@@ -7,7 +7,7 @@ import { ComposerMic } from '@/features/audio';
 import { usePreferences } from '@/state/preferences';
 import { useTheme } from '@/theme';
 
-import { chatStrings as s } from '../strings';
+import { useChatStrings } from '../strings';
 
 const LINE_HEIGHT = 22;
 const MAX_LINES = 6;
@@ -25,6 +25,7 @@ type Props = {
 
 /** Eingabezeile: lange Aufnahme, Textfeld (wächst bis ~6 Zeilen), Mikrofon bzw. Senden. */
 export function Composer({ onSend, disabled, bottomInset, inputRef }: Props) {
+  const s = useChatStrings();
   const { colors, radius, font } = useTheme();
   const router = useRouter();
   const sendOnEnter = usePreferences((p) => p.sendOnEnter);

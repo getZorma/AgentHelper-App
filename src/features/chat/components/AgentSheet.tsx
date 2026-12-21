@@ -12,12 +12,12 @@ import { useChatScope } from '@/state/session';
 import { useTheme } from '@/theme';
 
 import { getChat, useChatStore, type ChatKey } from '../store';
-import { chatStrings as s } from '../strings';
+import { useChatStrings, type ChatStrings } from '../strings';
 import { showToast } from '../toast';
 import { isUnread } from '../unread';
 
 /** Vorschau der letzten Nachricht eines Chats: lokal bekannt (offener Chat) oder laut Server. */
-function preview(agent: AgentSummary): string | null {
+function preview(agent: AgentSummary, s: ChatStrings): string | null {
   const local = getChat(agent.slug).messages.at(-1);
   const last = local ?? agent.lastMessage;
   if (!last) return agent.lastMessage === null ? s.agentNoMessages : null;
@@ -30,6 +30,7 @@ function preview(agent: AgentSummary): string | null {
  * merkt sich die Wahl (`POST /agent`), damit die App beim nächsten Start dort weitermacht.
  */
 export function AgentSheet({ visible, chat, onClose }: { visible: boolean; chat: ChatKey; onClose(): void }) {
+  const s = useChatStrings();
   const { colors, font, radius } = useTheme();
   const insets = useSafeAreaInsets();
   const { me, setAgent } = useMe();
@@ -93,7 +94,7 @@ export function AgentSheet({ visible, chat, onClose }: { visible: boolean; chat:
           {agents.map((a) => {
             const current = a.slug === chat;
             const unread = !current && isUnread(a, scope, lastSeen);
-            const last = preview(a);
+            const last = preview(a, s);
             return (
               <Pressable
                 key={a.slug}

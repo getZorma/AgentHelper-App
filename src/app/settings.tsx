@@ -10,16 +10,14 @@ import { isDemoBaseUrl } from '@/api/demo/client';
 import { Button, ConfirmDialog, Header, Icon, openExternal, Screen, SegmentedControl, Text, TextField, type IconName } from '@/components/ui';
 import { PRIVACY_URL, SUPPORT_URL } from '@/config';
 import { AiNotice } from '@/features/chat/components/AiNotice';
-import { de, formatNumber } from '@/i18n/de';
+import { LANGUAGES, useFormatNumber, useStrings } from '@/i18n';
 import { useMe } from '@/state/me';
-import { PLAYBACK_RATES, usePreferences, type AutoPlayReplies } from '@/state/preferences';
+import { PLAYBACK_RATES, usePreferences, type AutoPlayReplies, type LanguagePreference } from '@/state/preferences';
 import { defaultAccountLabel, MAX_ACCOUNTS, MAX_LABEL_LENGTH, useAccounts, useActiveAccount, useIsDemo, useSession, type Account } from '@/state/session';
 import { useTheme } from '@/theme';
 
-const t = de.settings;
-const s = de.servers;
-
 const AUTOPLAY_OPTIONS: readonly AutoPlayReplies[] = ['off', 'voice', 'always'];
+const LANGUAGE_OPTIONS: readonly LanguagePreference[] = ['system', ...LANGUAGES];
 
 /** „Mit Enter senden“ ergibt nur mit Hardware-Tastatur Sinn. */
 const HAS_KEYBOARD =
@@ -39,6 +37,10 @@ function initials(name: string): string {
 
 export default function SettingsScreen() {
   const { colors, spacing, radius } = useTheme();
+  const str = useStrings();
+  const t = str.settings;
+  const s = str.servers;
+  const formatNumber = useFormatNumber();
   const router = useRouter();
 
   const sessionUser = useSession((st) => st.user);
@@ -49,6 +51,7 @@ export default function SettingsScreen() {
   const demo = useIsDemo();
   const { me, refresh } = useMe();
 
+  const language = usePreferences((s) => s.language);
   const autoPlayReplies = usePreferences((s) => s.autoPlayReplies);
   const playbackRate = usePreferences((s) => s.playbackRate);
   const sendOnEnter = usePreferences((s) => s.sendOnEnter);
@@ -105,7 +108,7 @@ export default function SettingsScreen() {
   return (
     <Screen
       scroll
-      header={<Header title={t.title} onBack={goBack} backLabel={de.common.back} />}
+      header={<Header title={t.title} onBack={goBack} backLabel={str.common.back} />}
       contentStyle={{ paddingTop: spacing.sm, paddingBottom: spacing.xxl, gap: spacing.xl }}
       testID="settings-screen"
     >
@@ -229,6 +232,20 @@ export default function SettingsScreen() {
                 label: t.playbackRateOption(formatNumber(rate)),
                 accessibilityLabel: t.playbackRateSpoken(formatNumber(rate)),
               }))}
+            />
+          </View>
+        </Group>
+      </Section>
+
+      <Section title={t.languageSection} note={t.languageHint}>
+        <Group>
+          <View style={{ padding: spacing.lg }}>
+            <SegmentedControl
+              testID="settings-language"
+              accessibilityLabel={t.languageLabel}
+              value={language}
+              onChange={(value) => setPreference({ language: value })}
+              options={LANGUAGE_OPTIONS.map((option) => ({ value: option, label: t.languageOptions[option] }))}
             />
           </View>
         </Group>
@@ -379,6 +396,7 @@ function LinkRow({
   disabled?: boolean;
 }) {
   const { colors, spacing } = useTheme();
+  const t = useStrings().settings;
   return (
     <Pressable
       testID={testID}
@@ -427,6 +445,7 @@ function ServerRow({
   onReauth(): void;
 }) {
   const { colors, spacing } = useTheme();
+  const { servers: s, settings: t } = useStrings();
   const renameAccount = useSession((st) => st.renameAccount);
   const [draft, setDraft] = useState(account.label);
   const [saving, setSaving] = useState(false);

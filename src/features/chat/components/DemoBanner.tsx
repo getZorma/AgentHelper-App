@@ -3,10 +3,11 @@ import { Pressable, StyleSheet, Text } from 'react-native';
 import { Icon } from '@/components/ui';
 import { useTheme } from '@/theme';
 
-import { chatStrings as s } from '../strings';
+import { useChatStrings } from '../strings';
 
 /** Leiste unter der Kopfzeile im Demo-Modus: Die Antworten sind Beispiele; antippen führt zu „Demo beenden“. */
 export function DemoBanner({ onPress }: { onPress(): void }) {
+  const s = useChatStrings();
   const { colors, font } = useTheme();
   return (
     <Pressable

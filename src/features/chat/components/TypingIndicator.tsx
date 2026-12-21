@@ -12,7 +12,7 @@ import Animated, {
 
 import { useTheme } from '@/theme';
 
-import { chatStrings as s } from '../strings';
+import { useChatStrings } from '../strings';
 
 function Dot({ delay, color }: { delay: number; color: string }) {
   const v = useSharedValue(0.3);
@@ -29,6 +29,7 @@ function Dot({ delay, color }: { delay: number; color: string }) {
 
 /** „<Agent> schreibt …“ mit drei pulsierenden Punkten. */
 export function TypingIndicator({ agentName }: { agentName: string | null }) {
+  const s = useChatStrings();
   const { colors, font, radius } = useTheme();
   const label = `${agentName ?? ''} ${s.typing}`.trim();
   return (

@@ -5,7 +5,7 @@
 import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from 'expo-audio';
 import { Alert, Linking, Platform } from 'react-native';
 
-import { audioStrings as s } from './strings';
+import { audioStrings } from './strings';
 
 type Choice = { label: string; style?: 'cancel' | 'destructive' | 'default'; value: string };
 
@@ -32,7 +32,7 @@ export function ask(title: string, message: string, choices: Choice[]): Promise<
 }
 
 export function notify(title: string, message: string): void {
-  void ask(title, message, [{ label: s.ok, value: 'ok', style: 'default' }]);
+  void ask(title, message, [{ label: audioStrings().ok, value: 'ok', style: 'default' }]);
 }
 
 let explained = false;
@@ -42,6 +42,7 @@ let explained = false;
  * Gibt `true` zurück, wenn aufgenommen werden darf.
  */
 export async function ensureMicPermission(): Promise<boolean> {
+  const s = audioStrings();
   try {
     const current = await getRecordingPermissionsAsync();
     if (current.granted) return true;

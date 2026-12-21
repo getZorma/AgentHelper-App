@@ -5,6 +5,8 @@
  * Gedacht zum Ausprobieren ohne eigenen Server (und für die App-Prüfung durch Apple und Google). Nichts verlässt das
  * Gerät; der Verlauf lebt nur im Speicher und beginnt nach jedem App-Start neu.
  */
+import { getLanguage, type Language } from '@/i18n/language';
+
 import { ApiError, type ApiClient } from '../client';
 import type {
   AgentSummary,
@@ -23,6 +25,7 @@ import {
   DEMO_DICTATIONS,
   DEMO_RECORDING_TRANSCRIPT,
   DEMO_REPLIES,
+  DEMO_TEXTS,
   DEMO_VOICE_TRANSCRIPTS,
   demoReplyFor,
   type DemoAgentSlug,
@@ -55,12 +58,13 @@ const DEFAULT_AGENT: DemoAgentSlug = 'assistent';
 /** Wie lange „der Server“ nachdenkt – kurz, aber lang genug, dass man die Tipp-Anzeige sieht. */
 const DELAY = { reply: 1200, audio: 1600, transcribe: 700 } as const;
 
-type StoredMessage = Message & { speech?: DemoReplyKey; confirmationIds: string[] };
+/** `speech`: Antwort-Key und Sprache, in der sie erzeugt wurde – das Vorlesen passt so immer zum Text. */
+type StoredMessage = Message & { speech?: { key: DemoReplyKey; language: Language }; confirmationIds: string[] };
 type StoredConfirmation = { request: ConfirmationRequest; chat: DemoAgentSlug; status: 'pending' | 'approved' | 'denied'; messageId: string };
 
 function wait(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
-    const aborted = () => new ApiError('Abgebrochen.', 0, undefined, 'aborted');
+    const aborted = () => new ApiError(DEMO_TEXTS[getLanguage()].aborted, 0, undefined, 'aborted');
     if (signal?.aborted) return reject(aborted());
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
@@ -75,7 +79,7 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 function notFound(): ApiError {
-  return new ApiError('Diesen Assistenten gibt es für dich nicht (mehr).', 404, 'not_found');
+  return new ApiError(DEMO_TEXTS[getLanguage()].notFound, 404, 'not_found');
 }
 
 export function createDemoClient(): DemoApiClient {
@@ -85,13 +89,14 @@ export function createDemoClient(): DemoApiClient {
   let dictation = 0;
   /** „Immer erlauben“ beim Neustart gewählt: weitere Neustarts ohne Rückfrage (wie beim Server). */
   let restartAlwaysAllowed = false;
-  const chats = new Map<DemoAgentSlug, StoredMessage[]>(DEMO_AGENTS.map((a) => [a.slug, []]));
+  const chats = new Map<DemoAgentSlug, StoredMessage[]>(DEMO_AGENTS.de.map((a) => [a.slug, []]));
   const confirmations = new Map<string, StoredConfirmation>();
   const results = new Map<string, SendResult>();
   const audioFiles = new Map<string, string>();
-  const speechOf = new Map<string, DemoReplyKey>();
+  const speechOf = new Map<string, NonNullable<StoredMessage['speech']>>();
 
-  const agentOf = (slug: DemoAgentSlug) => DEMO_AGENTS.find((a) => a.slug === slug)!;
+  // Sprache wird bei jedem Aufruf gelesen: Ein Wechsel in den Einstellungen gilt sofort für neue Antworten.
+  const agentOf = (slug: DemoAgentSlug) => DEMO_AGENTS[getLanguage()].find((a) => a.slug === slug)!;
 
   function chatFor(agent?: string | null): DemoAgentSlug {
     if (!agent) return current;
@@ -128,9 +133,17 @@ export function createDemoClient(): DemoApiClient {
   }
 
   function reply(chat: DemoAgentSlug, key: DemoReplyKey, extra: Partial<StoredMessage> = {}): StoredMessage {
-    const r = DEMO_REPLIES[key] as { text: string; sources?: Message['sources'] };
+    const language = getLanguage();
+    const r = DEMO_REPLIES[language][key];
     const a = agentOf(chat);
-    return add(chat, { role: 'assistant', text: r.text, sources: r.sources ?? [], agent: { slug: a.slug, name: a.name }, speech: key, ...extra });
+    return add(chat, {
+      role: 'assistant',
+      text: r.text,
+      sources: r.sources ?? [],
+      agent: { slug: a.slug, name: a.name },
+      speech: { key, language },
+      ...extra,
+    });
   }
 
   function respond(chat: DemoAgentSlug, text: string): StoredMessage[] {
@@ -139,16 +152,17 @@ export function createDemoClient(): DemoApiClient {
     if (restartAlwaysAllowed) return [reply(chat, 'i_restart_done')];
     const id = `demo-confirm-${nextId}`;
     const message = reply(chat, 'i_restart', { confirmationIds: [id] });
+    const t = DEMO_TEXTS[getLanguage()];
     confirmations.set(id, {
       chat,
       status: 'pending',
       messageId: message.id,
       request: {
         id,
-        text: DEMO_REPLIES.i_restart.text,
-        approveLabel: 'Ausführen',
-        denyLabel: 'Abbrechen',
-        alwaysLabel: 'Immer erlauben',
+        text: message.text,
+        approveLabel: t.approve,
+        denyLabel: t.deny,
+        alwaysLabel: t.always,
         expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
       },
     });
@@ -168,7 +182,7 @@ export function createDemoClient(): DemoApiClient {
     return {
       user: DEMO_USER,
       currentAgent: summary(current),
-      agents: DEMO_AGENTS.map((a) => ({ ...summary(a.slug), lastMessage: lastMessage(a.slug) })),
+      agents: DEMO_AGENTS[getLanguage()].map((a) => ({ ...summary(a.slug), lastMessage: lastMessage(a.slug) })),
       features: FEATURES,
     };
   }
@@ -226,7 +240,8 @@ export function createDemoClient(): DemoApiClient {
       if (done) return done;
       const chat = chatFor(p.agent);
       await wait(DELAY.audio, signal);
-      const transcript = p.kind === 'recording' ? DEMO_RECORDING_TRANSCRIPT : DEMO_VOICE_TRANSCRIPTS[chat];
+      const language = getLanguage();
+      const transcript = p.kind === 'recording' ? DEMO_RECORDING_TRANSCRIPT[language] : DEMO_VOICE_TRANSCRIPTS[language][chat];
       const note = p.kind === 'recording' ? p.note?.trim() : undefined;
       const audioId = `demo-audio-${nextId}`;
       audioFiles.set(audioId, p.file.uri);
@@ -242,21 +257,23 @@ export function createDemoClient(): DemoApiClient {
 
     transcribe: async (_file, signal) => {
       await wait(DELAY.transcribe, signal);
-      const text = DEMO_DICTATIONS[dictation % DEMO_DICTATIONS.length];
+      const dictations = DEMO_DICTATIONS[getLanguage()];
+      const text = dictations[dictation % dictations.length];
       dictation += 1;
       return { text };
     },
 
     decideConfirmation: async (id, decision): Promise<ConfirmationResult> => {
+      const t = DEMO_TEXTS[getLanguage()];
       const c = confirmations.get(id);
-      if (!c) return { notice: 'Diese Anfrage gibt es nicht (mehr).', settled: null, replies: [] };
-      if (c.status !== 'pending') return { notice: 'Schon entschieden.', settled: c.status, replies: [] };
+      if (!c) return { notice: t.confirmationGone, settled: null, replies: [] };
+      if (c.status !== 'pending') return { notice: t.alreadyDecided, settled: c.status, replies: [] };
       const approve = decision !== 'deny';
       await wait(approve ? DELAY.reply : 0);
       c.status = approve ? 'approved' : 'denied';
       const replies = approve ? [serialize(reply(c.chat, 'i_restart_done'))] : [];
       if (decision === 'always') restartAlwaysAllowed = true;
-      const notice = decision === 'always' ? 'Bestätigt – künftig ohne Rückfrage.' : approve ? 'Bestätigt.' : 'Abgebrochen.';
+      const notice = decision === 'always' ? t.confirmedAlways : approve ? t.confirmed : t.cancelled;
       return { notice, settled: c.status, replies };
     },
 
@@ -269,8 +286,8 @@ export function createDemoClient(): DemoApiClient {
     logout: async () => {},
 
     speechAsset: (messageId) => {
-      const key = speechOf.get(messageId);
-      return key ? DEMO_SPEECH[key] : null;
+      const speech = speechOf.get(messageId);
+      return speech ? DEMO_SPEECH[speech.language][speech.key] : null;
     },
   };
 }

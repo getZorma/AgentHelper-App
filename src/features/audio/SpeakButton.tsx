@@ -8,17 +8,18 @@ import { useApi } from '@/state/session';
 
 import { usePlayback } from './playback';
 import { speechKey, toggleSpeak } from './speech';
-import { audioStrings as s } from './strings';
+import { audioStrings, useAudioStrings } from './strings';
 
 export type SpeakButtonProps = { messageId: string };
 
 export function SpeakButton({ messageId }: SpeakButtonProps) {
+  const s = useAudioStrings();
   const api = useApi();
   const tts = useMeStore((st) => st.me?.features.textToSpeech ?? true);
   const st = usePlayback(speechKey(messageId));
 
   useEffect(() => {
-    if (st.phase === 'error') AccessibilityInfo.announceForAccessibility(st.error ?? s.speakFailed);
+    if (st.phase === 'error') AccessibilityInfo.announceForAccessibility(st.error ?? audioStrings().speakFailed);
   }, [st.phase, st.error]);
 
   if (!tts) return null;

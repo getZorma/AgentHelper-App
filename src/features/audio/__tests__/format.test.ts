@@ -78,3 +78,11 @@ describe('pushLevel', () => {
     expect(a).toEqual([1, 2, 3]);
   });
 });
+
+describe('englisch', () => {
+  it('formatLimit / spokenDuration', () => {
+    expect(formatLimit(3600, 'en')).toBe('60 minutes');
+    expect(formatLimit(60, 'en')).toBe('1 minute');
+    expect(spokenDuration(65_000, 'en')).toBe('1 minute 5 seconds');
+  });
+});

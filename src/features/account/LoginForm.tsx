@@ -12,12 +12,9 @@ import { API_VERSION } from '@/api/types';
 import { Button, Header, Icon, IconButton, openExternal, Screen, Text, TextField, type IconName } from '@/components/ui';
 import { PRIVACY_URL } from '@/config';
 import { switchableAccounts, useServerSwitch } from '@/features/chat/switchServer';
-import { de } from '@/i18n/de';
+import { strings, useStrings } from '@/i18n';
 import { defaultAccountLabel, loadLastLogin, MAX_ACCOUNTS, MAX_LABEL_LENGTH, useAccounts, useSession, type Account } from '@/state/session';
 import { useTheme, type ThemeColors } from '@/theme';
-
-const t = de.login;
-const s = de.servers;
 
 type ServerStatus =
   | { state: 'checking'; url: string }
@@ -65,6 +62,7 @@ function candidateUrls(input: string): string[] {
 }
 
 function serverProblem(check: Extract<ServerCheck, { ok: false }>, url: string): string {
+  const t = strings().login;
   switch (check.reason) {
     case 'not_agenthelper':
       return t.errors.notAgentHelper;
@@ -79,6 +77,7 @@ function serverProblem(check: Extract<ServerCheck, { ok: false }>, url: string):
 }
 
 function loginProblem(e: unknown): string {
+  const t = strings().login;
   if (!(e instanceof ApiError)) return t.errors.unknown;
   if (e.code === 'invalid_credentials') return t.errors.invalidCredentials;
   if (e.code === 'rate_limited') return t.errors.rateLimited;
@@ -108,6 +107,9 @@ export function LoginForm(props: LoginFormProps) {
   const { mode } = props;
   const adding = mode === 'add';
   const { colors, spacing, radius } = useTheme();
+  const str = useStrings();
+  const t = str.login;
+  const s = str.servers;
   const signIn = useSession((st) => st.signIn);
   const startDemo = useSession((st) => st.startDemo);
   const { request: requestSwitch, busy: switchBusy, dialog: switchDialog } = useServerSwitch();
@@ -314,7 +316,7 @@ export function LoginForm(props: LoginFormProps) {
     props.mode === 'add' ? (
       <Header
         title={title}
-        left={<IconButton icon="close" accessibilityLabel={de.common.cancel} onPress={props.onCancel} testID="login-cancel" disabled={submitting} />}
+        left={<IconButton icon="close" accessibilityLabel={str.common.cancel} onPress={props.onCancel} testID="login-cancel" disabled={submitting} />}
       />
     ) : undefined;
 
@@ -332,7 +334,7 @@ export function LoginForm(props: LoginFormProps) {
         <>
           <Image
             source={require('@/assets/images/icon.png')}
-            accessibilityLabel={de.common.appName}
+            accessibilityLabel={str.common.appName}
             style={{ width: 56, height: 56, borderRadius: 14 }}
             contentFit="cover"
           />
@@ -597,7 +599,7 @@ export function LoginForm(props: LoginFormProps) {
         </Text>
         <Pressable
           accessibilityRole="link"
-          accessibilityHint={de.settings.opensInBrowser}
+          accessibilityHint={str.settings.opensInBrowser}
           onPress={() => void openExternal(PRIVACY_URL)}
           hitSlop={8}
           style={({ pressed }) => ({

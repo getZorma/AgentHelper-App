@@ -10,21 +10,30 @@ export function formatDuration(ms: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${String(m).padStart(2, '0')}:${ss}`;
 }
 
-/** Lesbare Länge für Hinweise: „60 Minuten“, „90 Sekunden“, „1 Minute“. */
-export function formatLimit(seconds: number): string {
-  if (seconds >= 120 && seconds % 60 === 0) return `${seconds / 60} Minuten`;
-  if (seconds === 60) return '1 Minute';
-  return `${Math.round(seconds)} Sekunden`;
+type Lang = 'de' | 'en';
+
+const UNITS: Record<Lang, { minute: string; minutes: string; second: string; seconds: string }> = {
+  de: { minute: 'Minute', minutes: 'Minuten', second: 'Sekunde', seconds: 'Sekunden' },
+  en: { minute: 'minute', minutes: 'minutes', second: 'second', seconds: 'seconds' },
+};
+
+/** Lesbare Länge für Hinweise: „60 Minuten“, „90 Sekunden“, „1 Minute“ (bzw. englisch). */
+export function formatLimit(seconds: number, lang: Lang = 'de'): string {
+  const u = UNITS[lang];
+  if (seconds >= 120 && seconds % 60 === 0) return `${seconds / 60} ${u.minutes}`;
+  if (seconds === 60) return `1 ${u.minute}`;
+  return `${Math.round(seconds)} ${u.seconds}`;
 }
 
-/** Ansage für Screenreader: „1 Minute 5 Sekunden“. */
-export function spokenDuration(ms: number): string {
+/** Ansage für Screenreader: „1 Minute 5 Sekunden“ (bzw. englisch). */
+export function spokenDuration(ms: number, lang: Lang = 'de'): string {
+  const u = UNITS[lang];
   const total = Math.max(0, Math.round(ms / 1000));
   const m = Math.floor(total / 60);
   const s = total % 60;
   const parts: string[] = [];
-  if (m) parts.push(m === 1 ? '1 Minute' : `${m} Minuten`);
-  if (s || !m) parts.push(s === 1 ? '1 Sekunde' : `${s} Sekunden`);
+  if (m) parts.push(m === 1 ? `1 ${u.minute}` : `${m} ${u.minutes}`);
+  if (s || !m) parts.push(s === 1 ? `1 ${u.second}` : `${s} ${u.seconds}`);
   return parts.join(' ');
 }
 

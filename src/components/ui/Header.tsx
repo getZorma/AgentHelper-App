@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react';
 import { View } from 'react-native';
 
+import { useStrings } from '@/i18n';
 import { useTheme } from '@/theme';
 
 import { IconButton } from './IconButton';
@@ -20,9 +21,10 @@ export type HeaderProps = {
 };
 
 /** Schlichte Kopfzeile für Seiten ohne nativen Navigationskopf. */
-export function Header({ title, subtitle, onBack, backLabel = 'Zurück', left, right }: HeaderProps) {
+export function Header({ title, subtitle, onBack, backLabel, left, right }: HeaderProps) {
   const { spacing } = useTheme();
-  const leading = left ?? (onBack ? <IconButton icon="back" accessibilityLabel={backLabel} onPress={onBack} testID="header-back" /> : null);
+  const back = useStrings().common.back;
+  const leading = left ?? (onBack ? <IconButton icon="back" accessibilityLabel={backLabel ?? back} onPress={onBack} testID="header-back" /> : null);
 
   return (
     <View

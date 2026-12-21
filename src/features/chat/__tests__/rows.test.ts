@@ -1,4 +1,5 @@
 import type { Message } from '@/api/types';
+import { usePreferences } from '@/state/preferences';
 
 import { buildRows, dayKey, dayLabel, formatDuration, formatTime } from '../rows';
 import type { ChatNotice, PendingItem } from '../store';
@@ -93,6 +94,7 @@ describe('Datums- und Zeitformate', () => {
   });
 
   it('dayLabel: heute, gestern, Wochentag, Datum', () => {
+    usePreferences.getState().set({ language: 'de' });
     const now = new Date(2026, 5, 15, 12, 0); // Montag, 15. Juni 2026
     const at = (y: number, m: number, d: number) => new Date(y, m, d, 9, 0).toISOString();
     expect(dayLabel(at(2026, 5, 15), now)).toBe('Heute');
@@ -100,5 +102,17 @@ describe('Datums- und Zeitformate', () => {
     expect(dayLabel(at(2026, 5, 12), now)).toBe('Freitag');
     expect(dayLabel(at(2026, 4, 2), now)).toBe('Samstag, 2. Mai');
     expect(dayLabel(at(2025, 11, 24), now)).toBe('24. Dezember 2025');
+  });
+
+  it('dayLabel auf Englisch', () => {
+    usePreferences.getState().set({ language: 'en' });
+    const now = new Date(2026, 5, 15, 12, 0);
+    const at = (y: number, m: number, d: number) => new Date(y, m, d, 9, 0).toISOString();
+    expect(dayLabel(at(2026, 5, 15), now)).toBe('Today');
+    expect(dayLabel(at(2026, 5, 14), now)).toBe('Yesterday');
+    expect(dayLabel(at(2026, 5, 12), now)).toBe('Friday');
+    expect(dayLabel(at(2026, 4, 2), now)).toBe('Saturday, May 2');
+    expect(dayLabel(at(2025, 11, 24), now)).toBe('December 24, 2025');
+    usePreferences.getState().set({ language: 'system' });
   });
 });

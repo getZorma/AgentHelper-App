@@ -12,7 +12,7 @@ import { getApi } from '@/state/session';
 import { toUploadFile } from './recordingOptions';
 import { audioGeneration } from './reset';
 import { maybeAutoPlay } from './speech';
-import { audioStrings as s } from './strings';
+import { audioStrings } from './strings';
 
 export function newClientId(): string {
   const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
@@ -61,7 +61,7 @@ async function recover(api: ApiClient, chat: ChatKey, clientId: string, sinceId:
 
 function errorText(e: unknown, kind: AudioKind): string {
   if (e instanceof ApiError && e.message) return e.message;
-  return kind === 'voice' ? s.voiceSendFailed : s.recordSendFailed;
+  return kind === 'voice' ? audioStrings().voiceSendFailed : audioStrings().recordSendFailed;
 }
 
 async function run(api: ApiClient, chat: ChatKey, clientId: string, input: AudioSendInput): Promise<AudioSendOutcome> {
@@ -123,7 +123,7 @@ export function sendAudioMessage(input: AudioSendInput): { clientId: string; don
   });
   const api = getApi();
   if (!api) {
-    const error = s.voiceSendFailed;
+    const error = audioStrings().voiceSendFailed;
     useChatStore.getState().failPending(clientId, error);
     return { clientId, done: Promise.resolve({ ok: false, error }) };
   }

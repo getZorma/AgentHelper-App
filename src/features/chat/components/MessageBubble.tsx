@@ -10,7 +10,7 @@ import { useTheme } from '@/theme';
 import { Markdown, openLink } from '../markdown';
 import { formatTime } from '../rows';
 import { useChatStore } from '../store';
-import { chatStrings as s } from '../strings';
+import { useChatStrings } from '../strings';
 import { ConfirmationCard } from './ConfirmationCard';
 import { copyMessage } from './MessageActions';
 
@@ -25,6 +25,7 @@ export function bodyText(message: Message): string {
 }
 
 function SourceChips({ sources }: { sources: SourceRef[] }) {
+  const s = useChatStrings();
   const { colors, font, radius } = useTheme();
   return (
     <View style={styles.sources} accessibilityLabel={s.sources}>
@@ -61,6 +62,7 @@ function SourceChips({ sources }: { sources: SourceRef[] }) {
 }
 
 function UserAudioBody({ message }: { message: Message }) {
+  const s = useChatStrings();
   const { colors, font } = useTheme();
   const localUri = useChatStore((st) => st.localAudio[message.id]);
   // Auf- und Zuklappen ändert die Höhe der Zeile in der Liste
@@ -113,6 +115,7 @@ type Props = {
 
 /** Eine Nachricht im Verlauf – Nutzer rechts, Assistent links. Langes Drücken öffnet die Aktionen. */
 export const MessageBubble = memo(function MessageBubble({ message, agentLabel, continued, onActions }: Props) {
+  const s = useChatStrings();
   const { colors, font, radius } = useTheme();
   const isUser = message.role === 'user';
   const text = bodyText(message);

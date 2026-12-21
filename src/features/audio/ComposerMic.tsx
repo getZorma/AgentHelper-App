@@ -26,6 +26,7 @@ import {
 
 import { ApiError } from '@/api/client';
 import { Icon, IconButton, Text } from '@/components/ui';
+import { useLanguage } from '@/i18n/language';
 import { useApi } from '@/state/session';
 import { contentMaxWidth, useTheme } from '@/theme';
 
@@ -33,7 +34,7 @@ import { deleteLocalAudio } from './files';
 import { formatDuration, formatLimit, spokenDuration } from './format';
 import { toUploadFile } from './recordingOptions';
 import { sendAudioMessage } from './send';
-import { audioStrings as s } from './strings';
+import { useAudioStrings } from './strings';
 import { useRecorder, type AutoStopReason, type RecordingResult } from './useRecorder';
 import { Waveform } from './Waveform';
 
@@ -81,6 +82,8 @@ function haptic(kind: 'start' | 'cancel' | 'send') {
 }
 
 export function ComposerMic({ onTranscript, disabled = false }: ComposerMicProps) {
+  const s = useAudioStrings();
+  const lang = useLanguage();
   const { colors, radius, spacing } = useTheme();
   const api = useApi();
   const win = useWindowDimensions();
@@ -241,7 +244,7 @@ export function ComposerMic({ onTranscript, disabled = false }: ComposerMicProps
   function handleAutoStop(reason: AutoStopReason, result: RecordingResult | null) {
     const m = modeRef.current;
     const limitText =
-      reason === 'limit' ? s.limitReached(formatLimit(Math.round(recorder.limitMs / 1000))) : reason === 'size' ? s.sizeReached : null;
+      reason === 'limit' ? s.limitReached(formatLimit(Math.round(recorder.limitMs / 1000), lang)) : reason === 'size' ? s.sizeReached : null;
     if (m === 'dictating') {
       if (result && result.durationMs >= MIN_DICTATION_MS && reason !== 'error') {
         if (limitText) showHint(limitText);
@@ -396,7 +399,7 @@ export function ComposerMic({ onTranscript, disabled = false }: ComposerMicProps
     return (
       <View style={styles.barRow}>
         <View style={[styles.dot, { backgroundColor: paused ? colors.textSubtle : colors.danger }]} />
-        <Text variant="label" color="text" style={styles.timer} accessibilityLabel={spokenDuration(recorder.durationMs)}>
+        <Text variant="label" color="text" style={styles.timer} accessibilityLabel={spokenDuration(recorder.durationMs, lang)}>
           {formatDuration(recorder.durationMs)}
         </Text>
         {mode === 'voice' ? (

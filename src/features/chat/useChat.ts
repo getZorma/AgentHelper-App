@@ -11,7 +11,7 @@ import type { Message, SendResult } from '@/api/types';
 import { maybeAutoPlay, retryAudioPending } from '@/features/audio';
 
 import { agentParam, chatOfPending, compareIds, getChat, useChatStore, type ChatKey } from './store';
-import { chatStrings as s } from './strings';
+import { chatStrings } from './strings';
 
 export const PAGE_SIZE = 50;
 export const POLL_INTERVAL_MS = 8_000;
@@ -242,7 +242,7 @@ export function useSendText(api: ApiClient, chat: ChatKey) {
           useChatStore.getState().failPending(clientId, e.message);
           return;
         }
-        const message = e instanceof ApiError && e.kind === 'http' && e.message ? e.message : s.sendFailed;
+        const message = e instanceof ApiError && e.kind === 'http' && e.message ? e.message : chatStrings().sendFailed;
         if (mayHaveArrived(e) && (await recover(api, chat, clientId, sinceId))) return;
         useChatStore.getState().failPending(clientId, message);
       }

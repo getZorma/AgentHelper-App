@@ -1,5 +1,7 @@
-/** Texte der Audio-Funktionen (Du-Form, kurz und freundlich). */
-export const audioStrings = {
+/** Texte der Audio-Funktionen (Du-Form, kurz und freundlich) – Deutsch und Englisch. */
+import { localized, useLocalized, type Localized } from '@/i18n/language';
+
+const de = {
   // Mikrofon im Eingabefeld
   micLabel: 'Diktieren oder Sprachnachricht',
   micHint: 'Tippen zum Diktieren. Gedrückt halten für eine Sprachnachricht.',
@@ -84,4 +86,102 @@ export const audioStrings = {
   speechNotConfigured: 'Sprachausgabe ist auf dem Server nicht eingerichtet.',
   lockScreenTitle: 'Antwort von AgentHelper',
   lockScreenArtist: 'AgentHelper',
-} as const;
+  playbackFailed: 'Die Wiedergabe hat nicht geklappt.',
+};
+
+export type AudioStrings = typeof de;
+
+const en: AudioStrings = {
+  // Microphone in the input field
+  micLabel: 'Dictate or voice message',
+  micHint: 'Tap to dictate. Hold for a voice message.',
+  micActionVoice: 'Record voice message',
+  micUnavailable: 'Speech recognition isn’t set up on the server.',
+  micBusy: 'A recording is already running.',
+  holdHint: 'Hold to record',
+  slideToCancel: 'Slide left to cancel',
+  releaseToCancel: 'Release to cancel',
+  dictating: 'Listening …',
+  dictationStop: 'Stop dictation',
+  dictationCancel: 'Discard dictation',
+  voiceLockedSend: 'Send voice message',
+  voiceLockedCancel: 'Discard voice message',
+  transcribing: 'Recognizing …',
+  nothingRecognized: 'I couldn’t understand anything. Please try again.',
+  tooShort: 'That was too short.',
+  voiceSendFailed: 'The voice message couldn’t be sent.',
+  transcribeFailed: 'Speech recognition didn’t work.',
+
+  // Permission
+  permissionTitle: 'Allow microphone',
+  permissionExplain:
+    'To talk to the assistant, AgentHelper needs your microphone. Recordings only go to your AgentHelper server.',
+  permissionContinue: 'Continue',
+  permissionCancel: 'Not now',
+  permissionDeniedTitle: 'No microphone access',
+  permissionDenied: 'Without the microphone I can’t hear you. You can allow access in your device settings.',
+  permissionOpenSettings: 'Open settings',
+  ok: 'OK',
+
+  // Recording in general
+  recordStartFailed: 'The recording couldn’t be started.',
+  recordFailed: 'Something went wrong with the recording.',
+  limitReached: (max: string) => `The maximum length of ${max} has been reached – the recording was stopped.`,
+  sizeReached: 'The recording has reached the size the server allows – it was stopped.',
+  interrupted: 'Recording interrupted',
+  interruptedHint: 'A call or another app paused the recording. Tap Resume.',
+
+  // Long recording (record.tsx)
+  recordTitle: 'Recording',
+  recordClose: 'Close',
+  recordIntro:
+    'Record a meeting, a thought or a longer note. The assistant gets the transcript and takes care of it.',
+  recordBackgroundHint: 'Recording continues when you lock the screen.',
+  recordMax: (max: string) => `Up to ${max}`,
+  recordStart: 'Start recording',
+  recordPause: 'Pause',
+  recordResume: 'Resume',
+  recordStop: 'Stop',
+  recordRecording: 'Recording',
+  recordPaused: 'Paused',
+  recordReady: 'Recording finished',
+  recordPreview: 'Listen',
+  recordPreviewPause: 'Pause listening',
+  noteLabel: 'What should happen with it?',
+  notePlaceholder: 'e.g. “Please summarize this and list the tasks.” (optional)',
+  recordSend: 'Send',
+  recordDiscard: 'Discard',
+  recordSending: 'Uploading and processing …',
+  recordSendingHint: 'With long recordings this can take a few minutes. You can keep the app open meanwhile.',
+  recordSendFailed: 'The recording couldn’t be sent.',
+  recordRetry: 'Send again',
+  discardTitle: 'Discard recording?',
+  discardMessage: 'The recording will be deleted and not sent.',
+  discardConfirm: 'Discard',
+  discardKeep: 'Keep',
+  closeWhileRecordingTitle: 'Stop recording?',
+  closeWhileRecordingMessage: 'The current recording will be deleted.',
+
+  // Playback
+  play: 'Play',
+  pause: 'Pause',
+  audioLoadFailed: 'The recording couldn’t be loaded.',
+  voiceMessage: 'Voice message',
+  recording: 'Recording',
+  speak: 'Read aloud',
+  speakStop: 'Stop reading aloud',
+  speakLoading: 'Loading',
+  speakFailed: 'Reading aloud didn’t work.',
+  speechNotConfigured: 'Speech output isn’t set up on the server.',
+  lockScreenTitle: 'Reply from AgentHelper',
+  lockScreenArtist: 'AgentHelper',
+  playbackFailed: 'Playback didn’t work.',
+};
+
+export const audioTexts: Localized<AudioStrings> = { de, en };
+
+/** Texte in der aktuellen Sprache (Komponenten; rendert bei Sprachwechsel neu). */
+export const useAudioStrings = () => useLocalized(audioTexts);
+
+/** Texte in der aktuellen Sprache außerhalb von React – beim Aufruf auflösen, nie auf Modulebene. */
+export const audioStrings = () => localized(audioTexts);

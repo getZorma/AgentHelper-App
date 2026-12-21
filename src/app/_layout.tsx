@@ -11,8 +11,9 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ServerOutdatedGate } from '@/components/ServerOutdatedGate';
-import { de } from '@/i18n/de';
+import { useLanguage, useStrings } from '@/i18n';
 import { refreshMe } from '@/state/me';
+import { usePreferencesHydrated } from '@/state/preferences';
 import { useSession } from '@/state/session';
 import { getTheme, useTheme } from '@/theme';
 
@@ -48,14 +49,23 @@ export default function RootLayout() {
   const { colors, scheme } = theme;
   const status = useSession((s) => s.status);
   const iconsReady = useIconFont();
+  const t = useStrings();
+  const language = useLanguage();
+  // Erst mit geladenen Einstellungen rendern – sonst blitzt die Gerätesprache auf, bevor die gewählte gilt.
+  const prefsReady = usePreferencesHydrated();
+  const loading = status === 'loading' || !prefsReady;
 
   useEffect(() => {
     void useSession.getState().restore();
   }, []);
 
   useEffect(() => {
-    if (status !== 'loading' && iconsReady) SplashScreen.hide();
-  }, [status, iconsReady]);
+    if (!loading && iconsReady) SplashScreen.hide();
+  }, [loading, iconsReady]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') document.documentElement.lang = language;
+  }, [language]);
 
   useEffect(() => {
     if (status === 'signedIn') void refreshMe();
@@ -94,14 +104,14 @@ export default function RootLayout() {
                 und ein direkt aufgerufenes /settings oder /record (Neuladen im Web, Deep Link) landete im Chat.
                 Solange bleibt das Startbild stehen.
               */}
-              {status === 'loading' ? (
+              {loading ? (
                 <View style={{ flex: 1, backgroundColor: colors.background }} />
               ) : (
                 <Stack
                   screenOptions={{
                     headerShown: false,
                     contentStyle: { backgroundColor: colors.background },
-                    title: de.common.appName,
+                    title: t.common.appName,
                   }}
                 >
                   <Stack.Screen name="index" options={{ animation: 'none' }} />
@@ -139,12 +149,13 @@ export default function RootLayout() {
  */
 export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
   const { colors, font, radius, spacing } = getTheme(useColorScheme());
+  const t = useStrings();
   return (
     <View style={{ flex: 1, justifyContent: 'center', padding: spacing.xl, gap: spacing.md, backgroundColor: colors.background }}>
       <RNText accessibilityRole="header" style={[font.title, { color: colors.text }]}>
-        {de.errors.title}
+        {t.errors.title}
       </RNText>
-      <RNText style={[font.body, { color: colors.textMuted }]}>{de.errors.message}</RNText>
+      <RNText style={[font.body, { color: colors.textMuted }]}>{t.errors.message}</RNText>
       <Pressable
         accessibilityRole="button"
         onPress={() => void retry()}
@@ -158,7 +169,7 @@ export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
           backgroundColor: colors.primary,
         }}
       >
-        <RNText style={[font.bodyStrong, { color: colors.onPrimary }]}>{de.errors.retry}</RNText>
+        <RNText style={[font.bodyStrong, { color: colors.onPrimary }]}>{t.errors.retry}</RNText>
       </Pressable>
     </View>
   );

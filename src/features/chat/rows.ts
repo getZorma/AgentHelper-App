@@ -2,7 +2,7 @@
 import type { Message } from '@/api/types';
 
 import type { ChatNotice, PendingItem } from './store';
-import { chatStrings as s } from './strings';
+import { chatStrings } from './strings';
 
 export type Row =
   | { type: 'date'; key: string; label: string }
@@ -33,31 +33,17 @@ export function formatTime(iso: string): string {
   return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-const WEEKDAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
-const MONTHS = [
-  'Januar',
-  'Februar',
-  'März',
-  'April',
-  'Mai',
-  'Juni',
-  'Juli',
-  'August',
-  'September',
-  'Oktober',
-  'November',
-  'Dezember',
-];
-
 export function dayLabel(iso: string, now = new Date()): string {
   const d = new Date(iso);
   const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diffDays = Math.round((startOf(now) - startOf(d)) / 86_400_000);
+  const s = chatStrings();
   if (diffDays === 0) return s.today;
   if (diffDays === 1) return s.yesterday;
-  if (diffDays > 1 && diffDays < 7) return WEEKDAYS[d.getDay()];
-  const base = `${d.getDate()}. ${MONTHS[d.getMonth()]}`;
-  return d.getFullYear() === now.getFullYear() ? `${WEEKDAYS[d.getDay()]}, ${base}` : `${base} ${d.getFullYear()}`;
+  const weekday = s.weekdays[d.getDay()];
+  if (diffDays > 1 && diffDays < 7) return weekday;
+  const base = s.dayMonth(d.getDate(), s.months[d.getMonth()]);
+  return d.getFullYear() === now.getFullYear() ? s.weekdayDate(weekday, base) : s.dateWithYear(base, d.getFullYear());
 }
 
 export function formatDuration(ms: number): string {
