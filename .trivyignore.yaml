@@ -1,0 +1,12 @@
+# Begründete Ausnahmen für Trivy. Schwachstellen (CVEs) nur mit `expired_at` eintragen.
+vulnerabilities:
+  - id: CVE-2026-126080
+    paths:
+      - Gemfile.lock
+    expired_at: 2027-03-31
+    statement: CocoaPods 1.17.0 verlangt activesupport < 8, behoben ist es erst ab 8.0.5.2. Nur Build-Werkzeug, keine fremden Eingaben.
+  - id: GHSA-8474-xrp6-wh69
+    paths:
+      - Gemfile.lock
+    expired_at: 2027-03-31
+    statement: Dieselbe Lücke wie CVE-2026-126080.
