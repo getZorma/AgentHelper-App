@@ -16,6 +16,7 @@ import { createDemoClient, DEMO_BASE_URL, DEMO_TOKEN, DEMO_USER, isDemoBaseUrl }
 import type { Platform as ApiPlatform, User } from '@/api/types';
 // Nur das kleine Reset-Modul: `features/audio` (Index) importiert diese Datei – das wäre ein Import-Zyklus.
 import { clearAudioCache } from '@/features/audio/reset';
+import { forgetSavedRecordings } from '@/features/audio/saved';
 import { useChatStore } from '@/features/chat/store';
 import { strings } from '@/i18n';
 
@@ -459,6 +460,7 @@ export const useSession = create<SessionState>()((set, get) => ({
     if (!existing && state.accounts.length >= MAX_ACCOUNTS) throw new TooManyAccountsError();
     // Jede Demo beginnt mit leerem Verlauf – nicht den Client einer früheren Demo weiterverwenden.
     demoClient = null;
+    forgetSavedRecordings(chatScope(DEMO_BASE_URL, DEMO_USER.id));
     const account: Account = {
       id: existing?.id ?? DEMO_ACCOUNT_ID,
       label: existing?.label ?? defaultAccountLabel(DEMO_BASE_URL),
@@ -523,6 +525,8 @@ export const useSession = create<SessionState>()((set, get) => ({
     if (isDemoBaseUrl(target.baseUrl)) demoClient = null;
     // Gemerktes zu diesem Konto weg (gelesen-Stand, KI-Hinweis des Servers – der nur, wenn kein anderes Konto ihn nutzt).
     forgetAccountPreferences(chatScope(target.baseUrl, target.user.id), target.baseUrl, !rest.some((a) => a.baseUrl === target.baseUrl));
+    // Noch nicht gesendete Aufnahmen dieses Kontos gehören niemandem mehr (die Rückfrage in den Einstellungen warnt davor).
+    forgetSavedRecordings(chatScope(target.baseUrl, target.user.id));
     // Ist niemand mehr angemeldet, belegt der Login den Server vor, von dem man sich gerade abgemeldet hat – nicht den,
     // an dem man sich zuletzt angemeldet hat (mit mehreren Servern kann das ein anderer sein).
     if (state.activeId === target.id && !next && !isDemoBaseUrl(target.baseUrl)) {

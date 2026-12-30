@@ -10,10 +10,12 @@ import { isDemoBaseUrl } from '@/api/demo/client';
 import { Button, ConfirmDialog, Header, Icon, openExternal, Screen, SegmentedControl, Text, TextField, type IconName } from '@/components/ui';
 import { PRIVACY_URL, SUPPORT_URL } from '@/config';
 import { AiNotice } from '@/features/chat/components/AiNotice';
+import { useSavedRecordingCount } from '@/features/audio';
+import { useAudioStrings } from '@/features/audio/strings';
 import { LANGUAGES, useFormatNumber, useStrings } from '@/i18n';
 import { useMe } from '@/state/me';
 import { PLAYBACK_RATES, usePreferences, type AutoPlayReplies, type LanguagePreference } from '@/state/preferences';
-import { defaultAccountLabel, MAX_ACCOUNTS, MAX_LABEL_LENGTH, useAccounts, useActiveAccount, useIsDemo, useSession, type Account } from '@/state/session';
+import { chatScope, defaultAccountLabel, MAX_ACCOUNTS, MAX_LABEL_LENGTH, useAccounts, useActiveAccount, useIsDemo, useSession, type Account } from '@/state/session';
 import { useTheme } from '@/theme';
 
 const AUTOPLAY_OPTIONS: readonly AutoPlayReplies[] = ['off', 'voice', 'always'];
@@ -40,6 +42,7 @@ export default function SettingsScreen() {
   const str = useStrings();
   const t = str.settings;
   const s = str.servers;
+  const audio = useAudioStrings();
   const formatNumber = useFormatNumber();
   const router = useRouter();
 
@@ -99,6 +102,9 @@ export default function SettingsScreen() {
   // Texte der Rückfrage: Demo beenden, letzten Server abmelden (wie bisher) oder einen von mehreren.
   const target = confirmLogout ? (confirmLogout.account ?? active) : null;
   const targetIsDemo = target ? isDemoBaseUrl(target.baseUrl) : demo;
+  // Noch nicht gesendete Aufnahmen dieses Kontos gehen beim Abmelden verloren – vorher sagen.
+  const savedCount = useSavedRecordingCount(target ? chatScope(target.baseUrl, target.user.id) : null);
+  const savedWarning = savedCount ? `\n\n${audio.savedLogoutWarning(savedCount)}` : '';
   const dialog = targetIsDemo
     ? { title: t.demoEndTitle, message: others ? s.demoEndMessage : t.demoEndMessage, confirm: t.demoEnd, cancel: t.demoEndCancel }
     : others && target
@@ -304,7 +310,7 @@ export default function SettingsScreen() {
         testID="settings-logout-dialog"
         visible={confirmLogout !== null}
         title={dialog.title}
-        message={dialog.message}
+        message={dialog.message + savedWarning}
         confirmLabel={dialog.confirm}
         cancelLabel={dialog.cancel}
         destructive

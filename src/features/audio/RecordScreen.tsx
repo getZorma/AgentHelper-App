@@ -1,27 +1,34 @@
 /**
  * Lange Aufnahme (Besprechung, Notiz, Gedanken): Start/Pause/Fortsetzen/Beenden mit Timer und Pegel, läuft bei
  * gesperrtem Bildschirm weiter. Danach Vorhören, optionale Notiz („Was soll damit passieren?“), Senden
- * (`POST /audio`, `kind: 'recording'`) oder Verwerfen. Gesendet wird über den Chat-Store – schließt man die Seite
- * während des Sendens, läuft es im Chat weiter.
+ * (`POST /audio`, `kind: 'recording'`), „Später senden“ oder Verwerfen. Gesendet wird über den Chat-Store – schließt
+ * man die Seite während des Sendens, läuft es im Chat weiter.
+ *
+ * Beim Senden wandert die Aufnahme in die gespeicherten Aufnahmen (`saved.ts`) und bleibt dort, bis der Server sie hat.
+ * Scheitert das Hochladen, kann man sie mit „Später senden“ liegen lassen; die Startansicht listet alles „Noch nicht
+ * Gesendete“ des Kontos (anhören, senden, löschen).
  */
 import { Stack, useNavigation, usePreventRemove, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { Button, ConfirmDialog, Header, Icon, IconButton, Screen, Text, TextField } from '@/components/ui';
 import { useChatStore } from '@/features/chat/store';
 import { useLanguage } from '@/i18n/language';
+import { useChatScope } from '@/state/session';
 import { useTheme } from '@/theme';
 
 import { deleteLocalAudio } from './files';
 import { formatDuration, formatLimit, spokenDuration } from './format';
 import { pause as pausePlayback, play, resume as resumePlayback, stop as stopPlayback, usePlayback } from './playback';
-import { retryAudioPending, sendAudioMessage } from './send';
+import { removeSavedRecording, saveRecording, useSavedRecordings, type SavedRecording, savedUri } from './saved';
+import { newClientId, retryAudioPending, sendAudioMessage, sendSavedRecording, type AudioSendOutcome } from './send';
 import { useAudioStrings } from './strings';
 import { useRecorder, type AutoStopReason, type RecordingResult } from './useRecorder';
 import { Waveform } from './Waveform';
 
 type Sending = { clientId: string; status: 'sending' | 'failed'; error?: string };
+type Confirm = { kind: 'discard' } | { kind: 'leave'; action: () => void } | { kind: 'deleteSaved'; clientId: string };
 
 export function RecordScreen() {
   const s = useAudioStrings();
@@ -29,12 +36,16 @@ export function RecordScreen() {
   const { colors, spacing, radius } = useTheme();
   const router = useRouter();
   const navigation = useNavigation();
+  const scope = useChatScope();
+  const saved = useSavedRecordings(scope);
+  // Dauerhaft speichern geht nur mit Dateisystem (nicht im Web) und angemeldet.
+  const canSave = Platform.OS !== 'web' && !!scope;
 
   const [result, setResult] = useState<RecordingResult | null>(null);
   const [note, setNote] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [sending, setSending] = useState<Sending | null>(null);
-  const [confirm, setConfirm] = useState<null | { kind: 'discard' } | { kind: 'leave'; action: () => void }>(null);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [finished, setFinished] = useState(false);
   const resultRef = useRef<RecordingResult | null>(null);
   const sentRef = useRef(false);
@@ -103,23 +114,21 @@ export function RecordScreen() {
     else deleteLocalAudio(r?.uri);
   };
 
-  const onSend = () => {
+  /** Aufnahme aus der Vorschau dauerhaft ablegen (Notiz dabei). `null`, wenn das nicht geht. */
+  const saveCurrent = (): SavedRecording | null => {
     const r = resultRef.current;
-    if (!r) return;
-    stopPlayback();
-    const existing = sending?.status === 'failed' ? sending.clientId : null;
-    const retry = existing ? retryAudioPending(existing) : null;
-    let clientId: string;
-    let done;
-    if (existing && retry) {
-      clientId = existing;
-      done = retry;
-    } else {
-      const started = sendAudioMessage({ kind: 'recording', uri: r.uri, durationMs: r.durationMs, note: note.trim() || undefined });
-      clientId = started.clientId;
-      done = started.done;
-    }
+    if (!r || !scope) return null;
+    const item = saveRecording({ clientId: newClientId(), scope, uri: r.uri, durationMs: r.durationMs, note });
+    if (!item) return null;
+    // Die Datei gehört jetzt den gespeicherten Aufnahmen – hier nichts mehr aufräumen.
+    keepResult(null);
+    setNote('');
+    return item;
+  };
+
+  const track = ({ clientId, done }: { clientId: string; done: Promise<AudioSendOutcome> }) => {
     sentRef.current = true;
+    setNotice(null);
     setSending({ clientId, status: 'sending' });
     void done.then((outcome) => {
       if (!mountedRef.current) return;
@@ -132,12 +141,52 @@ export function RecordScreen() {
     });
   };
 
+  const onSend = () => {
+    stopPlayback();
+    // Erneut senden: gleiche clientId (der Server antwortet idempotent) – über den Eintrag im Chat oder, wenn der
+    // inzwischen weg ist, über die gespeicherte Aufnahme.
+    const failedId = sending?.status === 'failed' ? sending.clientId : null;
+    if (failedId) {
+      const retry = retryAudioPending(failedId);
+      const again = retry ? { clientId: failedId, done: retry } : sendSavedRecording(failedId);
+      if (again) return track(again);
+    }
+    const r = resultRef.current;
+    if (!r) return;
+    // Erst sichern, dann hochladen: So übersteht die Aufnahme Verbindungsabbruch, abgelaufene Sitzung und App-Ende.
+    const item = saveCurrent();
+    const started = item ? sendSavedRecording(item.clientId) : null;
+    track(started ?? sendAudioMessage({ kind: 'recording', uri: r.uri, durationMs: r.durationMs, note: note.trim() || undefined }));
+  };
+
+  const onSendSaved = (clientId: string) => {
+    stopPlayback();
+    const started = sendSavedRecording(clientId);
+    if (started) track(started);
+  };
+
+  /** „Später senden“: Aufnahme bleibt gespeichert, zurück zur Startansicht mit der Liste. */
+  const onSaveForLater = () => {
+    stopPlayback();
+    if (sending) {
+      // Schon gespeichert (beim Senden). Den fehlgeschlagenen Eintrag im Chat braucht es dann nicht mehr.
+      useChatStore.getState().removePending(sending.clientId);
+      setSending(null);
+      setNotice(s.recordSavedNotice);
+      return;
+    }
+    setNotice(saveCurrent() ? s.recordSavedNotice : s.recordSaveFailed);
+  };
+
   const discard = async () => {
     setConfirm(null);
     stopPlayback();
     if (recording) await recorder.cancel();
     const r = resultRef.current;
-    if (sending) useChatStore.getState().removePending(sending.clientId);
+    if (sending) {
+      useChatStore.getState().removePending(sending.clientId);
+      removeSavedRecording(sending.clientId);
+    }
     sentRef.current = false;
     deleteLocalAudio(r?.uri);
     keepResult(null);
@@ -148,6 +197,13 @@ export function RecordScreen() {
 
   const onConfirm = async () => {
     const c = confirm;
+    if (c?.kind === 'deleteSaved') {
+      setConfirm(null);
+      stopPlayback();
+      useChatStore.getState().removePending(c.clientId);
+      removeSavedRecording(c.clientId);
+      return;
+    }
     await discard();
     if (c?.kind === 'leave') c.action();
   };
@@ -179,6 +235,8 @@ export function RecordScreen() {
   let body: React.ReactNode;
   let footer: React.ReactNode = null;
 
+  const failedIsSaved = sending?.status === 'failed' && saved.some((x) => x.clientId === sending.clientId);
+
   if (sending) {
     body = (
       <View style={[styles.center, { gap: spacing.lg }]}>
@@ -203,6 +261,11 @@ export function RecordScreen() {
                 {sending.error}
               </Text>
             ) : null}
+            {failedIsSaved ? (
+              <Text variant="caption" color="textSubtle" align="center">
+                {s.recordSavedHint}
+              </Text>
+            ) : null}
           </>
         )}
       </View>
@@ -211,6 +274,9 @@ export function RecordScreen() {
       sending.status === 'failed' ? (
         <View style={[styles.footer, { gap: spacing.sm, paddingBottom: spacing.lg }]}>
           <Button title={s.recordRetry} icon="retry" block onPress={onSend} testID="recorder-send" />
+          {failedIsSaved ? (
+            <Button title={s.recordSaveForLater} icon="clock" variant="secondary" block onPress={onSaveForLater} testID="recorder-later" />
+          ) : null}
           <Button title={s.recordDiscard} variant="ghost" block onPress={() => setConfirm({ kind: 'discard' })} testID="recorder-cancel" />
         </View>
       ) : null;
@@ -257,6 +323,9 @@ export function RecordScreen() {
     footer = (
       <View style={[styles.footer, { gap: spacing.sm, paddingBottom: spacing.lg }]}>
         <Button title={s.recordSend} icon="send" block onPress={onSend} testID="recorder-send" />
+        {canSave ? (
+          <Button title={s.recordSaveForLater} icon="clock" variant="secondary" block onPress={onSaveForLater} testID="recorder-later" />
+        ) : null}
         <Button title={s.recordDiscard} variant="ghost" block onPress={() => setConfirm({ kind: 'discard' })} testID="recorder-cancel" />
       </View>
     );
@@ -304,10 +373,8 @@ export function RecordScreen() {
     );
   } else {
     const unavailable = !recorder.features.speechToText;
-    body = (
-      <View style={[styles.center, { gap: spacing.lg }]}>
-        {notice ? <Notice text={notice} /> : null}
-        <Icon name="waveform" size={48} color="primaryText" />
+    const intro = (
+      <>
         <Text color="textMuted" align="center">
           {unavailable ? s.micUnavailable : s.recordIntro}
         </Text>
@@ -316,6 +383,34 @@ export function RecordScreen() {
             {`${s.recordBackgroundHint} ${s.recordMax(formatLimit(Math.round(recorder.limitMs / 1000), lang))}.`}
           </Text>
         ) : null}
+      </>
+    );
+    body = saved.length ? (
+      <View style={{ gap: spacing.xl, paddingTop: spacing.lg }}>
+        {notice ? <Notice text={notice} /> : null}
+        <View style={{ gap: spacing.sm }} testID="recorder-saved">
+          <Text variant="heading" accessibilityRole="header">
+            {s.savedTitle}
+          </Text>
+          <Text variant="caption" color="textMuted">
+            {s.savedHint}
+          </Text>
+          {saved.map((item) => (
+            <SavedRow
+              key={item.clientId}
+              item={item}
+              onSend={() => onSendSaved(item.clientId)}
+              onDelete={() => setConfirm({ kind: 'deleteSaved', clientId: item.clientId })}
+            />
+          ))}
+        </View>
+        <View style={{ gap: spacing.sm }}>{intro}</View>
+      </View>
+    ) : (
+      <View style={[styles.center, { gap: spacing.lg }]}>
+        {notice ? <Notice text={notice} /> : null}
+        <Icon name="waveform" size={48} color="primaryText" />
+        {intro}
       </View>
     );
     footer = (
@@ -344,6 +439,73 @@ export function RecordScreen() {
       />
     </>
   );
+}
+
+/** Eine gespeicherte, noch nicht gesendete Aufnahme: anhören, senden, löschen. */
+function SavedRow({ item, onSend, onDelete }: { item: SavedRecording; onSend: () => void; onDelete: () => void }) {
+  const s = useAudioStrings();
+  const lang = useLanguage();
+  const { colors, radius, spacing } = useTheme();
+  const key = `saved:${item.clientId}`;
+  const st = usePlayback(key);
+  const when = formatSavedDate(item.createdAt, lang);
+  const duration = spokenDuration(item.durationMs, lang);
+
+  const toggle = () => {
+    if (st.phase === 'playing') return pausePlayback();
+    if (st.phase === 'paused') return resumePlayback();
+    if (st.phase === 'loading') return;
+    void play({ key, source: async () => ({ uri: savedUri(item) }), durationHint: item.durationMs / 1000, playbackError: s.audioLoadFailed });
+  };
+
+  const active = st.phase === 'playing' || st.phase === 'paused';
+  return (
+    <View
+      testID={`recorder-saved-${item.clientId}`}
+      style={[
+        styles.savedRow,
+        { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.lg, padding: spacing.md, gap: spacing.sm },
+      ]}
+    >
+      <IconButton
+        icon={st.phase === 'playing' ? 'pause' : 'play'}
+        variant="tinted"
+        size="sm"
+        loading={st.phase === 'loading'}
+        accessibilityLabel={`${st.phase === 'playing' ? s.recordPreviewPause : s.recordPreview}: ${when}, ${duration}`}
+        onPress={toggle}
+      />
+      <View style={styles.savedText}>
+        <Text variant="bodyStrong" numberOfLines={1}>
+          {when}
+        </Text>
+        <Text variant="caption" color={st.phase === 'error' ? 'danger' : 'textMuted'} numberOfLines={2} style={styles.tabular}>
+          {st.phase === 'error'
+            ? (st.error ?? s.audioLoadFailed)
+            : `${active ? `${formatDuration(st.position * 1000)} / ` : ''}${formatDuration(item.durationMs)}${item.note ? ` · ${item.note}` : ''}`}
+        </Text>
+      </View>
+      <IconButton icon="trash" size="sm" accessibilityLabel={`${s.savedDelete}: ${when}`} onPress={onDelete} testID={`recorder-saved-${item.clientId}-delete`} />
+      <IconButton
+        icon="send"
+        variant="filled"
+        size="sm"
+        accessibilityLabel={`${s.savedSend}: ${when}`}
+        onPress={onSend}
+        testID={`recorder-saved-${item.clientId}-send`}
+      />
+    </View>
+  );
+}
+
+function formatSavedDate(iso: string, lang: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  try {
+    return d.toLocaleString(lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return d.toLocaleString();
+  }
 }
 
 function Notice({ text }: { text: string }) {
@@ -416,6 +578,8 @@ const styles = StyleSheet.create({
   controls: { flexDirection: 'row', justifyContent: 'center', alignItems: 'flex-start', paddingTop: 16 },
   footer: { paddingTop: 12 },
   previewCard: { borderWidth: StyleSheet.hairlineWidth },
+  savedRow: { flexDirection: 'row', alignItems: 'center', borderWidth: StyleSheet.hairlineWidth },
+  savedText: { flex: 1, gap: 2 },
   previewRow: { flexDirection: 'row', alignItems: 'center' },
   track: { height: 4, borderRadius: 2, width: '100%' },
   fill: { position: 'absolute', left: 0, top: 0 },

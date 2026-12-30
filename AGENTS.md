@@ -155,3 +155,11 @@ zwischendurch, landet die Antwort trotzdem im richtigen Chat. Sprachnachrichten/
 - `SpeakButton` – `{ messageId: string }`: Antwort vorlesen/stoppen (`GET /messages/:id/speech`).
 - `maybeAutoPlay(replies: Message[], o: { triggeredByVoice: boolean }): void` – Vorlesen nach Einstellung.
 - Route `src/app/record.tsx` – lange Aufnahme (Pause, Hintergrund, Notiz) → `/audio`, `kind: 'recording'`.
+- **Gespeicherte Aufnahmen** (`saved.ts`, nur nativ): Eine lange Aufnahme wird vor dem Hochladen dauerhaft abgelegt
+  (`<documents>/agenthelper-recordings/<clientId>.<ext>`, Liste in AsyncStorage `agenthelper.savedRecordings`, je Konto über
+  `chatScope`) und erst gelöscht, wenn der Server sie hat – sie übersteht Verbindungsfehler, 401, Kontowechsel und App-Ende.
+  „Später senden“ (Vorschau und nach gescheitertem Senden) lässt sie liegen; die Startansicht von `/record` listet „Noch nicht
+  gesendet“ (anhören, senden, löschen), der Aufnahme-Knopf im Chat zeigt dann einen Punkt. Gesendet wird mit
+  `sendSavedRecording(clientId)` in den offenen Chat – immer mit derselben `clientId` (Server idempotent). „Verwerfen“ im Chat
+  entfernt nur die Blase, nicht die gespeicherte Aufnahme. `signOut` löscht die Aufnahmen des Kontos (`forgetSavedRecordings`;
+  die Rückfrage in den Einstellungen warnt), `startDemo` die der Demo.

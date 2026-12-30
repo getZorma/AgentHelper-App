@@ -3,8 +3,10 @@ import { useRef, useState } from 'react';
 import { Platform, StyleSheet, TextInput, View, type TextInputInstance, type TextInputKeyPressEvent } from 'react-native';
 
 import { IconButton } from '@/components/ui';
-import { ComposerMic } from '@/features/audio';
+import { ComposerMic, useSavedRecordingCount } from '@/features/audio';
+import { useAudioStrings } from '@/features/audio/strings';
 import { usePreferences } from '@/state/preferences';
+import { useChatScope } from '@/state/session';
 import { useTheme } from '@/theme';
 
 import { useChatStrings } from '../strings';
@@ -26,6 +28,9 @@ type Props = {
 /** Eingabezeile: lange Aufnahme, Textfeld (wächst bis ~6 Zeilen), Mikrofon bzw. Senden. */
 export function Composer({ onSend, disabled, bottomInset, inputRef }: Props) {
   const s = useChatStrings();
+  const audio = useAudioStrings();
+  // Noch nicht gesendete Aufnahmen (z. B. nach einem gescheiterten Hochladen): Punkt am Aufnahme-Knopf
+  const saved = useSavedRecordingCount(useChatScope());
   const { colors, radius, font } = useTheme();
   const router = useRouter();
   const sendOnEnter = usePreferences((p) => p.sendOnEnter);
@@ -68,15 +73,23 @@ export function Composer({ onSend, disabled, bottomInset, inputRef }: Props) {
         { backgroundColor: colors.background, borderTopColor: colors.border, paddingBottom: bottomInset + 8 },
       ]}
     >
-      <IconButton
-        testID="chat-record"
-        icon="waveform"
-        size="sm"
-        accessibilityLabel={s.record}
-        disabled={disabled}
-        onPress={() => router.push('/record')}
-        style={styles.sideButton}
-      />
+      <View style={styles.sideButton}>
+        <IconButton
+          testID="chat-record"
+          icon="waveform"
+          size="sm"
+          accessibilityLabel={saved ? `${s.record} – ${audio.savedCount(saved)}` : s.record}
+          disabled={disabled}
+          onPress={() => router.push('/record')}
+        />
+        {saved ? (
+          <View
+            testID="chat-record-saved"
+            pointerEvents="none"
+            style={[styles.savedDot, { backgroundColor: colors.primary, borderColor: colors.background }]}
+          />
+        ) : null}
+      </View>
       <View
         style={[
           styles.field,
@@ -145,6 +158,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   sideButton: { marginBottom: 2 },
+  savedDot: { position: 'absolute', top: 4, right: 4, width: 12, height: 12, borderRadius: 6, borderWidth: 2 },
   field: { flex: 1, borderWidth: StyleSheet.hairlineWidth, minHeight: 44, justifyContent: 'center' },
   input: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, minHeight: 44 },
 });

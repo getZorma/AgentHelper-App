@@ -11,6 +11,7 @@ import { getApi } from '@/state/session';
 
 import { toUploadFile } from './recordingOptions';
 import { audioGeneration } from './reset';
+import { removeSavedRecording, savedRecording, savedUri } from './saved';
 import { maybeAutoPlay } from './speech';
 import { audioStrings } from './strings';
 
@@ -28,6 +29,8 @@ export type AudioSendInput = {
   uri: string;
   durationMs: number;
   note?: string;
+  /** Vorgegebene `clientId` (gespeicherte Aufnahme: bei jedem Versuch dieselbe); sonst eine neue. */
+  clientId?: string;
 };
 
 export type AudioSendOutcome = { ok: true; result: SendResult } | { ok: false; error: string };
@@ -82,6 +85,7 @@ async function run(api: ApiClient, chat: ChatKey, clientId: string, input: Audio
       ...agentParam(chat),
     });
     store().resolvePending(clientId, result);
+    removeSavedRecording(clientId); // angekommen – die gespeicherte Kopie wird nicht mehr gebraucht
     if (store().active === chat) autoPlay(result.replies);
     return { ok: true, result };
   } catch (e) {
@@ -93,6 +97,7 @@ async function run(api: ApiClient, chat: ChatKey, clientId: string, input: Audio
       const result = await recover(api, chat, clientId, sinceId);
       if (result) {
         store().resolvePending(clientId, result);
+        removeSavedRecording(clientId);
         if (result.replies.length) autoPlay(result.replies);
         else store().setAwaitingReplyAfter(chat, result.userMessage.id);
         return { ok: true, result };
@@ -109,7 +114,7 @@ async function run(api: ApiClient, chat: ChatKey, clientId: string, input: Audio
  * dessen `clientId` sowie ein Promise auf das Ergebnis zurück.
  */
 export function sendAudioMessage(input: AudioSendInput): { clientId: string; done: Promise<AudioSendOutcome> } {
-  const clientId = newClientId();
+  const clientId = input.clientId ?? newClientId();
   // Offener Chat; steht noch keiner fest (z. B. /record direkt aufgerufen), der des aktuellen Agenten
   const chat: ChatKey = useChatStore.getState().active ?? useMeStore.getState().me?.currentAgent?.slug ?? '';
   useChatStore.getState().addPending(chat, {
@@ -147,4 +152,14 @@ export function retryAudioPending(clientId: string): Promise<AudioSendOutcome> |
     durationMs: item.durationMs ?? 0,
     note: item.kind === 'recording' ? item.text : undefined,
   });
+}
+
+/**
+ * Gespeicherte Aufnahme (siehe `saved.ts`) senden – in den gerade offenen Chat, mit ihrer festen `clientId`.
+ * Sie bleibt gespeichert, bis der Server sie hat. `null`, wenn es sie nicht (mehr) gibt.
+ */
+export function sendSavedRecording(clientId: string): { clientId: string; done: Promise<AudioSendOutcome> } | null {
+  const item = savedRecording(clientId);
+  if (!item) return null;
+  return sendAudioMessage({ kind: 'recording', uri: savedUri(item), durationMs: item.durationMs, note: item.note || undefined, clientId });
 }

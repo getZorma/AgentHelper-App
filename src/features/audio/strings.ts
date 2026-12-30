@@ -66,6 +66,19 @@ const de = {
   recordSendingHint: 'Das kann bei langen Aufnahmen ein paar Minuten dauern. Du kannst die App solange offen lassen.',
   recordSendFailed: 'Die Aufnahme konnte nicht gesendet werden.',
   recordRetry: 'Erneut senden',
+  recordSaveForLater: 'Später senden',
+  recordSavedHint: 'Die Aufnahme ist auf diesem Gerät gespeichert. Mit „Später senden“ findest du sie hier unter „Noch nicht gesendet“.',
+  recordSavedNotice: 'Gespeichert. Du kannst die Aufnahme später von hier aus senden.',
+  recordSaveFailed: 'Die Aufnahme konnte nicht gespeichert werden.',
+  savedTitle: 'Noch nicht gesendet',
+  savedHint: 'Diese Aufnahmen liegen nur auf diesem Gerät, bis du sie sendest.',
+  savedSend: 'Aufnahme senden',
+  savedDelete: 'Aufnahme löschen',
+  savedCount: (n: number) => (n === 1 ? '1 Aufnahme noch nicht gesendet' : `${n} Aufnahmen noch nicht gesendet`),
+  savedLogoutWarning: (n: number) =>
+    n === 1
+      ? 'Achtung: Eine noch nicht gesendete Aufnahme wird dabei gelöscht.'
+      : `Achtung: ${n} noch nicht gesendete Aufnahmen werden dabei gelöscht.`,
   discardTitle: 'Aufnahme verwerfen?',
   discardMessage: 'Die Aufnahme wird gelöscht und nicht gesendet.',
   discardConfirm: 'Verwerfen',
@@ -155,6 +168,19 @@ const en: AudioStrings = {
   recordSendingHint: 'With long recordings this can take a few minutes. You can keep the app open meanwhile.',
   recordSendFailed: 'The recording couldn’t be sent.',
   recordRetry: 'Send again',
+  recordSaveForLater: 'Send later',
+  recordSavedHint: 'The recording is saved on this device. With “Send later” you’ll find it here under “Not sent yet”.',
+  recordSavedNotice: 'Saved. You can send the recording from here later.',
+  recordSaveFailed: 'The recording couldn’t be saved.',
+  savedTitle: 'Not sent yet',
+  savedHint: 'These recordings are only on this device until you send them.',
+  savedSend: 'Send recording',
+  savedDelete: 'Delete recording',
+  savedCount: (n: number) => (n === 1 ? '1 recording not sent yet' : `${n} recordings not sent yet`),
+  savedLogoutWarning: (n: number) =>
+    n === 1
+      ? 'Careful: one recording that hasn’t been sent yet will be deleted.'
+      : `Careful: ${n} recordings that haven’t been sent yet will be deleted.`,
   discardTitle: 'Discard recording?',
   discardMessage: 'The recording will be deleted and not sent.',
   discardConfirm: 'Discard',

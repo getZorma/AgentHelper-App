@@ -11,7 +11,9 @@ export type { SpeakButtonProps } from './SpeakButton';
 export { maybeAutoPlay, speakMessage, toggleSpeak, loadSpeech, speechKey } from './speech';
 
 // Zusätzlich (z. B. für „Erneut senden“ im Chat, Abmelden, späteren Gesprächsmodus)
-export { retryAudioPending, sendAudioMessage } from './send';
+export { retryAudioPending, sendAudioMessage, sendSavedRecording } from './send';
+export { forgetSavedRecordings, removeSavedRecording, savedRecording, useSavedRecordingCount, useSavedRecordings } from './saved';
+export type { SavedRecording } from './saved';
 export { clearAudioCache } from './reset';
 export { play, pause, resume, stop as stopPlayback, usePlayback, usePlaybackStore } from './playback';
 export type { PlaybackPhase, PlayOutcome, PlayRequest } from './playback';
