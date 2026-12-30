@@ -8,7 +8,7 @@ import { AppState } from 'react-native';
 
 import { ApiError, mayHaveArrived, type ApiClient } from '@/api/client';
 import type { Message, SendResult } from '@/api/types';
-import { maybeAutoPlay, retryAudioPending } from '@/features/audio';
+import { maybeAutoPlay, removeSavedRecording, retryAudioPending } from '@/features/audio';
 
 import { agentParam, chatOfPending, compareIds, getChat, useChatStore, type ChatKey } from './store';
 import { chatStrings } from './strings';
@@ -191,8 +191,14 @@ function reconcileFailed(incoming: Message[]) {
   const failed = new Set(
     Object.values(st.chats).flatMap((c) => c.pending.filter((x) => x.status === 'failed').map((x) => x.clientId)),
   );
+  const sending = new Set(
+    Object.values(st.chats).flatMap((c) => c.pending.filter((x) => x.status === 'sending').map((x) => x.clientId)),
+  );
   for (const m of incoming) {
-    if (m.role === 'user' && m.clientId && failed.has(m.clientId)) st.removePending(m.clientId);
+    if (m.role !== 'user' || !m.clientId) continue;
+    if (failed.has(m.clientId)) st.removePending(m.clientId);
+    // Eine gespeicherte Aufnahme ist doch angekommen: Kopie löschen (läuft das Senden noch, räumt es selbst auf).
+    if (!sending.has(m.clientId)) removeSavedRecording(m.clientId);
   }
 }
 
